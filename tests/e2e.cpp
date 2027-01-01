@@ -413,10 +413,24 @@ static void island() {
         Sleep(500);
         screenshot(L"island-media");
         auto label = [&](const wchar_t* text) { for (auto& [i, r] : elements(is, L"label")) if (property(is, i.c_str()).find(text) != std::wstring::npos) return true; return false; };
+        // The island closes when another window takes the focus, as it should. Build machines open
+        // such windows at any moment (a WSL update notice, for example), so open it again if needed.
+        auto open = [&] {
+            if (element(is, L"close")) return;
+            say(L"NOTE", L"the island was closed by another window, opening it again");
+            clickOn(bar, L"island");
+            until([&] { return element(is, L"close") != nullptr; });
+            clickOn(is, L"tab:media");
+            until([&] { return elements(is, L"session").size() == 2; });
+            Sleep(500);
+        };
+        open();
         bool alpha = label(L"Alpha track");
         clickOn(is, L"session1");
         check(until([&] { return label(alpha ? L"Beta track" : L"Alpha track"); }), L"switching sessions shows the other player");
+        open();
         check(until([&] { return property(is, L"play") == L"Pause"; }) && clickOn(is, L"play") && until([&] { return property(is, L"play") == L"Play"; }), L"pause reaches the player and its state comes back");
+        open();
         check(clickOn(is, L"next") && until([&] { return label(L"track 2"); }), L"next track reaches the player");
     }
     key({ VK_ESCAPE });
