@@ -38,11 +38,11 @@ static std::shared_ptr<lens::Image> blurredWallpaper(const RECT& area) {
     constexpr int k = 8; // the blur hides the lower resolution
     auto full = wallpaperRegion(area);
     if (!full) return {};
-    lens::Image small;
-    small.w = std::max(1, full->w / k);
-    small.h = std::max(1, full->h / k);
-    small.px.resize(static_cast<size_t>(small.w) * small.h);
-    for (int y = 0; y < small.h; ++y) for (int x = 0; x < small.w; ++x) {
+    lens::Image shrunk;
+    shrunk.w = std::max(1, full->w / k);
+    shrunk.h = std::max(1, full->h / k);
+    shrunk.px.resize(static_cast<size_t>(shrunk.w) * shrunk.h);
+    for (int y = 0; y < shrunk.h; ++y) for (int x = 0; x < shrunk.w; ++x) {
         unsigned r = 0, g = 0, b = 0, n = 0;
         for (int j = y * k; j < std::min(full->h, (y + 1) * k); j += 2) for (int i = x * k; i < std::min(full->w, (x + 1) * k); i += 2, ++n) {
             uint32_t c = full->px[static_cast<size_t>(j) * full->w + i];
@@ -51,11 +51,11 @@ static std::shared_ptr<lens::Image> blurredWallpaper(const RECT& area) {
         n = std::max(n, 1u);
         float fr = static_cast<float>(r) / n, fg = static_cast<float>(g) / n, fb = static_cast<float>(b) / n, l = .2126f * fr + .7152f * fg + .0722f * fb;
         auto vivid = [&](float v) { return static_cast<uint32_t>(std::clamp(l + (v - l) * 1.6f, 0.f, 255.f)); };
-        small.px[static_cast<size_t>(y) * small.w + x] = 0xFF000000u | vivid(fr) << 16 | vivid(fg) << 8 | vivid(fb);
+        shrunk.px[static_cast<size_t>(y) * shrunk.w + x] = 0xFF000000u | vivid(fr) << 16 | vivid(fg) << 8 | vivid(fb);
     }
-    int radius = std::max(2, small.h / 60);
-    for (int pass = 0; pass < 3; ++pass) small = lens::soften(small, radius);
-    return std::make_shared<lens::Image>(std::move(small));
+    int radius = std::max(2, shrunk.h / 60);
+    for (int pass = 0; pass < 3; ++pass) shrunk = lens::soften(shrunk, radius);
+    return std::make_shared<lens::Image>(std::move(shrunk));
 }
 
 static void loadStill(HMONITOR m) {
