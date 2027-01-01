@@ -23,13 +23,33 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          & $iscc "/DBin=$pwd\build\bin" "/O$pwd\dist" installer\vitrine.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $f = Get-ChildItem dist\*.exe
+          "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())  $($f.Name)" | Set-Content dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: vitrine-x64
-          path: |
-            build/bin/*.exe
-            build/bin/widgets
+          name: installer
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: build/bin/e2e.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols
+          path: build/bin/*.pdb
 
+  # Installs on a fresh machine and drives the installed shell with real apps.
+  # windows-11-arm is a Windows 11 client that runs the x64 build under emulation.
+  # windows-2025 is x64, on the same system core, but is a server edition.
   desktop-test:
     needs: build
     strategy:
@@ -37,18 +57,69 @@ jobs:
       matrix:
         os: [windows-11-arm, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with:
-          name: vitrine-x64
-          path: app
-      - name: Drive the shell with real apps
+        with: { name: installer, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: tests, path: tools }
+      - name: Install, drive with real apps, measure, uninstall
         shell: pwsh
-        run: ./tests/run-e2e.ps1 -App app -Out results
+        run: ./tests/run-e2e.ps1 -Setup (Get-Item dist/*-setup.exe) -Tools tools -Out results
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-${{ matrix.os }}
           path: results
+
+  # A tag makes a draft release. It becomes public after the file downloaded from it has passed.
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: desktop-test
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: dist }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.h || { echo "The tag does not match src/version.h"; exit 1; }
+          gh release delete "$GITHUB_REF_NAME" --yes 2>/dev/null || true
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Vitrine ${GITHUB_REF_NAME#v}" --notes-file docs/releases/"$GITHUB_REF_NAME".md
+
+  verify-download:
+    needs: draft
+    strategy:
+      matrix:
+        os: [windows-11-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions: { contents: write } # drafts are visible to writers only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: tests, path: tools }
+      - name: Download the installer from the release and test it
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download $env:GITHUB_REF_NAME --dir release
+          $f = Get-Item release/*-setup.exe
+          $want = (Get-Content release/SHA256SUMS.txt).Split(" ")[0]
+          if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch" }
+          ./tests/run-e2e.ps1 -Setup $f -Tools tools -Out results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-check-${{ matrix.os }}
+          path: results
+
+  publish:
+    needs: verify-download
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

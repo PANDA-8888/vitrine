@@ -9,6 +9,12 @@
 #include <wincodec.h>
 #include <psapi.h>
 #include <tlhelp32.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <shlobj.h>
+#include <algorithm>
+#include <atomic>
+#include <thread>
 #include <systemmediatransportcontrolsinterop.h>
 #include <winrt/windows.foundation.h>
 #include <winrt/windows.foundation.collections.h>
@@ -470,9 +476,219 @@ static void recovery() {
     screenshot(L"after-recovery");
 }
 
+// ---- File manager ----------------------------------------------------------------------
+
+static void put(const std::wstring& path, const char* text) { if (FILE* f = _wfopen(path.c_str(), L"wb")) { fputs(text, f); fclose(f); } }
+static bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
+static HWND filesWindow() { HWND out = nullptr; EnumWindows([](HWND h, LPARAM p) -> BOOL { if (GetPropW(h, L"VitrineFiles")) { *reinterpret_cast<HWND*>(p) = h; return FALSE; } return TRUE; }, reinterpret_cast<LPARAM>(&out)); return out; }
+
+static void fileManager() {
+    std::wstring root = g_out + L"\\files";
+    for (auto* d : { L"", L"\\alpha", L"\\alpha\\deep", L"\\beta" }) CreateDirectoryW((root + d).c_str(), nullptr);
+    put(root + L"\\notes.txt", "The quick preview shows this text.\n");
+    put(root + L"\\report.txt", "report");
+    put(root + L"\\alpha\\deep\\needle-one.txt", "x");
+    put(root + L"\\alpha\\needle-two.md", "x");
+    CloseHandle(run(g_bin + L"\\VitrineFiles.exe", L"\"" + root + L"\""));
+    HWND f = nullptr;
+    if (!check(until([&] { f = filesWindow(); return f && IsWindowVisible(f); }, 15000), L"the file manager opens")) return;
+    auto item = [&](const std::wstring& path) { return L"item:" + path; };
+    auto has = [&](const std::wstring& path) { return until([&] { return element(f, item(path).c_str()) != nullptr; }, 8000); };
+    check(has(root + L"\\notes.txt") && has(root + L"\\alpha"), L"it lists real files and folders");
+    clickOn(f, item(root + L"\\notes.txt").c_str());
+    Sleep(900);
+    screenshot(L"files");
+    key({ VK_SPACE }); Sleep(500); screenshot(L"files-quick-preview"); key({ VK_ESCAPE });
+    // Open a folder, then go back
+    clickOn(f, item(root + L"\\alpha").c_str());
+    key({ VK_RETURN });
+    check(has(root + L"\\alpha\\needle-two.md"), L"Enter opens a folder");
+    key({ VK_MENU, VK_LEFT });
+    check(has(root + L"\\notes.txt"), L"Alt+Left goes back");
+    // Copy and paste into another folder, then again for a conflict
+    clickOn(f, item(root + L"\\notes.txt").c_str());
+    key({ VK_CONTROL, 'C' });
+    clickOn(f, item(root + L"\\beta").c_str());
+    key({ VK_RETURN });
+    until([&] { return element(f, item(root + L"\\notes.txt").c_str()) == nullptr; });
+    key({ VK_CONTROL, 'V' });
+    check(until([&] { return exists(root + L"\\beta\\notes.txt"); }), L"copy and paste copies a file");
+    check(has(root + L"\\beta\\notes.txt"), L"the copy appears in the list");
+    // New folder and rename
+    key({ VK_CONTROL, VK_SHIFT, 'N' });
+    check(until([&] { return element(f, L"rename") != nullptr; }, 8000) && exists(root + L"\\beta\\New folder"), L"a new folder is made and ready to name");
+    Sleep(200);
+    type(L"Renamed");
+    key({ VK_RETURN });
+    check(until([&] { return exists(root + L"\\beta\\Renamed"); }), L"inline rename works");
+    has(root + L"\\beta\\notes.txt");
+    Sleep(500);
+    clickOn(f, item(root + L"\\beta\\notes.txt").c_str());
+    key({ VK_DELETE });
+    check(until([&] { return !exists(root + L"\\beta\\notes.txt"); }, 10000), L"Delete moves the file to the Recycle Bin");
+    SHQUERYRBINFO rb{ sizeof rb };
+    SHQueryRecycleBinW(root.substr(0, 3).c_str(), &rb);
+    check(rb.i64NumItems > 0, L"the Recycle Bin holds it");
+    // Changes made elsewhere
+    put(root + L"\\beta\\outside.txt", "x");
+    check(has(root + L"\\beta\\outside.txt"), L"a file added by another program appears");
+    // Search of an unindexed folder, scoped to it
+    key({ VK_MENU, VK_UP });
+    has(root + L"\\notes.txt");
+    key({ VK_CONTROL, 'F' });
+    Sleep(200);
+    type(L"needle");
+    check(has(root + L"\\alpha\\deep\\needle-one.txt") && has(root + L"\\alpha\\needle-two.md"), L"search finds files in subfolders that are not indexed");
+    check(elements(f, L"item:").size() == 2, L"search stays inside the chosen folder: " + std::to_wstring(elements(f, L"item:").size()) + L" results");
+    Sleep(400);
+    screenshot(L"files-search");
+    key({ VK_ESCAPE });
+    // Tabs: a second launch opens a tab in the same window
+    HANDLE p = run(g_bin + L"\\VitrineFiles.exe", L"\"" + root + L"\\alpha\"");
+    WaitForSingleObject(p, 8000);
+    CloseHandle(p);
+    check(until([&] { return elements(f, L"tab").size() == 2; }) && processes(L"VitrineFiles.exe").size() == 1, L"opening another folder adds a tab to the same window");
+    clickOn(f, L"view");
+    Sleep(900);
+    screenshot(L"files-grid");
+    clickOn(f, L"view");
+    PostMessageW(f, WM_CLOSE, 0, 0);
+    check(until([] { return processes(L"VitrineFiles.exe").empty(); }), L"closing the window ends the process");
+}
+
+// ---- Measurements ----------------------------------------------------------------------
+// Whole process tree of the always-running shell. Frame times are the intervals between
+// desktop compositor frames during an animation, so a late frame shows as a long interval.
+
+static double cpuSeconds(const std::vector<DWORD>& ids) {
+    double t = 0;
+    for (DWORD id : ids) if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) {
+        FILETIME a, b, k, u;
+        if (GetProcessTimes(p, &a, &b, &k, &u)) t += ((static_cast<ULONGLONG>(k.dwHighDateTime) << 32 | k.dwLowDateTime) + (static_cast<ULONGLONG>(u.dwHighDateTime) << 32 | u.dwLowDateTime)) / 1e7;
+        CloseHandle(p);
+    }
+    return t;
+}
+static double privateMB(const std::vector<DWORD>& ids) {
+    double m = 0;
+    for (DWORD id : ids) if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)) { PROCESS_MEMORY_COUNTERS_EX c{ sizeof c }; if (GetProcessMemoryInfo(p, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&c), sizeof c)) m += c.PrivateUsage / 1048576.0; CloseHandle(p); }
+    return m;
+}
+static double gpuMB(const std::vector<DWORD>& ids) {
+    double m = -1;
+    for (DWORD id : ids) for (auto* kind : { L"Dedicated Usage", L"Shared Usage" }) {
+        PDH_HQUERY q;
+        PDH_HCOUNTER c;
+        wchar_t path[200];
+        swprintf(path, 200, L"\\GPU Process Memory(pid_%lu_*)\\%s", id, kind);
+        if (PdhOpenQueryW(nullptr, 0, &q)) continue;
+        DWORD size = 0, n = 0;
+        if (!PdhAddEnglishCounterW(q, path, 0, &c) && !PdhCollectQueryData(q) && PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &size, &n, nullptr) == static_cast<PDH_STATUS>(PDH_MORE_DATA)) {
+            std::vector<BYTE> b(size);
+            auto* v = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(b.data());
+            if (!PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &size, &n, v)) for (DWORD i = 0; i < n; ++i) m = std::max(0.0, m) + v[i].FmtValue.doubleValue / 1048576;
+        }
+        PdhCloseQuery(q);
+    }
+    return m;
+}
+
+static int measure() {
+    FILE* out = _wfopen((g_out + L"\\performance.txt").c_str(), L"w, ccs=UTF-8");
+    auto line = [&](const wchar_t* f, auto... a) { wchar_t b[300]; swprintf(b, 300, f, a...); wprintf(L"%s\n", b); fwprintf(out, L"%s\n", b); fflush(out); fflush(stdout); };
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    DWM_TIMING_INFO t{ sizeof t };
+    DwmGetCompositionTimingInfo(nullptr, &t);
+    double refresh = t.rateRefresh.uiDenominator ? static_cast<double>(t.rateRefresh.uiNumerator) / t.rateRefresh.uiDenominator : 0;
+    line(L"Logical processors: %lu, screen %dx%d at %.0f Hz", si.dwNumberOfProcessors, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), refresh);
+    mouse(0, GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2);
+    double cold = static_cast<double>(GetTickCount64());
+    CloseHandle(run(g_bin + L"\\Vitrine.exe", L""));
+    until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Island"); }, 20000);
+    line(L"Start to visible dock: %.0f ms", GetTickCount64() - cold);
+    Sleep(15000);
+    auto tree = [] { auto a = processes(L"Vitrine.exe"), b = processes(L"VitrineGuard.exe"); a.insert(a.end(), b.begin(), b.end()); return a; };
+    auto ids = tree();
+    double c0 = cpuSeconds(ids);
+    Sleep(30000);
+    double used = cpuSeconds(ids) - c0;
+    line(L"Idle processor time, %zu processes, 30 s: %.3f s = %.3f%% of one processor, %.3f%% of the machine", ids.size(), used, used / 30 * 100, used / 30 * 100 / si.dwNumberOfProcessors);
+    line(L"Idle private memory: %.1f MB", privateMB(ids));
+    double g = gpuMB(ids);
+    if (g >= 0) line(L"Idle GPU memory: %.1f MB", g); else line(L"Idle GPU memory: not reported by this machine");
+    auto frames = [&](const wchar_t* what, std::function<void()> act) {
+        std::atomic<bool> stop{ false };
+        std::vector<double> ms;
+        std::thread w([&] {
+            LARGE_INTEGER f, a, b;
+            QueryPerformanceFrequency(&f);
+            DwmFlush();
+            QueryPerformanceCounter(&a);
+            while (!stop) { if (FAILED(DwmFlush())) break; QueryPerformanceCounter(&b); ms.push_back((b.QuadPart - a.QuadPart) * 1000.0 / f.QuadPart); a = b; }
+        });
+        double c = cpuSeconds(ids);
+        ULONGLONG s = GetTickCount64();
+        act();
+        double secs = (GetTickCount64() - s) / 1000.0, cpu = cpuSeconds(ids) - c;
+        stop = true;
+        w.join();
+        if (ms.empty()) { line(L"%s: no frames reported", what); return; }
+        std::sort(ms.begin(), ms.end());
+        auto at = [&](double p) { return ms[std::min(ms.size() - 1, static_cast<size_t>(ms.size() * p))]; };
+        line(L"%s: %zu frames, median %.1f ms, 95%% %.1f ms, 99%% %.1f ms, longest %.1f ms, processor %.1f%% of one", what, ms.size(), at(.5), at(.95), at(.99), ms.back(), cpu / secs * 100);
+    };
+    frames(L"Nothing moving", [] { Sleep(3000); });
+    HWND bar = vitrine(L"Vitrine Bar"), dock = vitrine(L"Vitrine Dock");
+    frames(L"Island open and close, 5 times", [&] { for (int i = 0; i < 5; ++i) { clickOn(bar, L"island"); Sleep(700); key({ VK_ESCAPE }); Sleep(600); } });
+    RECT d;
+    GetWindowRect(dock, &d);
+    auto apps = elements(dock, L"app:");
+    if (!apps.empty()) { RECT a = apps.front().second, b = apps.back().second; frames(L"Pointer across the dock, 6 times", [&] { for (int i = 0; i < 6; ++i) { glide({ a.left, (a.top + a.bottom) / 2 }, { b.right, (a.top + a.bottom) / 2 }, 40, 12); glide({ b.right, (a.top + a.bottom) / 2 }, { a.left, (a.top + a.bottom) / 2 }, 40, 12); } }); }
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    HANDLE pl = run(self, L"--player Mover");
+    if (HWND w = newWindow(L"", L"Player Mover")) {
+        SetForegroundWindow(w);
+        Sleep(500);
+        POINT c = { frame(w).left + 120, frame(w).top + 12 };
+        frames(L"Dragging a window with snap targets, 4 s", [&] { mouse(MOUSEEVENTF_LEFTDOWN, c.x, c.y); for (int i = 0; i < 4; ++i) { glide({ c.x, c.y }, { c.x + 400, c.y + 250 }, 40, 12); glide({ c.x + 400, c.y + 250 }, { c.x, c.y }, 40, 12); } mouse(MOUSEEVENTF_LEFTUP, c.x, c.y); });
+        PostMessageW(w, WM_CLOSE, 0, 0);
+    }
+    TerminateProcess(pl, 0);
+    Sleep(8000);
+    line(L"Private memory after use: %.1f MB", privateMB(tree()));
+    wchar_t win[MAX_PATH];
+    GetWindowsDirectoryW(win, MAX_PATH);
+    ULONGLONG f0 = GetTickCount64();
+    CloseHandle(run(g_bin + L"\\VitrineFiles.exe", std::wstring(L"\"") + win + L"\\System32\""));
+    HWND fw = nullptr;
+    until([&] { fw = filesWindow(); return fw && !elements(fw, L"item:").empty(); }, 20000);
+    line(L"File manager start to %s\\System32 listed: %llu ms", win, GetTickCount64() - f0);
+    Sleep(2000);
+    line(L"File manager private memory: %.1f MB", privateMB(processes(L"VitrineFiles.exe")));
+    if (fw) {
+        key({ VK_CONTROL, 'F' });
+        Sleep(200);
+        ULONGLONG s = GetTickCount64();
+        type(L"notepad");
+        ULONGLONG typed = GetTickCount64();
+        bool hit = until([&] { return !elements(fw, L"item:").empty(); }, 60000);
+        line(L"Search System32 for a file name: %s %llu ms after the last key (%llu ms typing)", hit ? L"first result" : L"nothing after", GetTickCount64() - typed, typed - s);
+        PostMessageW(fw, WM_CLOSE, 0, 0);
+    }
+    HANDLE r = run(g_bin + L"\\VitrineGuard.exe", L"--restore --quiet");
+    WaitForSingleObject(r, 30000);
+    CloseHandle(r);
+    fclose(out);
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc > 2 && !wcscmp(argv[1], L"--player")) return player(argv[2]);
+    bool measuring = argc > 3 && !wcscmp(argv[1], L"--measure");
+    if (measuring) ++argv, --argc;
     if (argc < 3) { wprintf(L"usage: e2e <folder with Vitrine.exe> <output folder> [package.vwidget]\n"); return 2; }
     winrt::init_apartment();
     g_bin = argv[1];
@@ -482,9 +698,10 @@ int wmain(int argc, wchar_t** argv) {
     CreateDirectoryW(g_data.c_str(), nullptr);
     DeleteFileW((g_data + L"\\settings.json").c_str());
     SetEnvironmentVariableW(L"VITRINE_DATA", g_data.c_str());
-    g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");
+    if (!measuring) g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");
     CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), g_uia.put_void());
     if (!g_uia) { say(L"FAIL", L"UI Automation is not available"); return 1; }
+    if (measuring) return measure();
     startup();
     HWND n = startMenu();
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
@@ -492,6 +709,7 @@ int wmain(int argc, wchar_t** argv) {
     panels();
     widgets(argc > 3 ? argv[3] : L"");
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
+    fileManager();
     recovery();
     wchar_t b[100];
     swprintf(b, 100, L"%d passed, %d failed, %d skipped", g_passed, g_failed, g_skipped);
