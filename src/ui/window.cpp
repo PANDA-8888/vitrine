@@ -478,7 +478,7 @@ LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_GETOBJECT:
-        if (static_cast<long>(l) == static_cast<long>(UiaRootObjectId) && !clickThrough_) {
+        if (static_cast<long>(l) == static_cast<long>(UiaRootObjectId) && !(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) {
             if (!provider_) provider_ = createProvider(*this, alive_);
             return UiaReturnRawElementProvider(hwnd, w, l, provider_.get());
         }

@@ -31,7 +31,7 @@ static void ensureExplorer() {
         if (i == 0) startExplorer();
         Sleep(500);
     }
-    restoreTaskbar();
+    restoreSession();
 }
 
 // Runs the shell and returns its exit code, or 1 when it never became ready.
@@ -54,7 +54,7 @@ static DWORD runShell(const wchar_t* args) {
 static void keepAlive(const wchar_t* args, DWORD code) {
     ULONGLONG crashes[3] = {};
     for (int i = 0; code != 0; ++i) {
-        restoreTaskbar();
+        restoreSession();
         ULONGLONG now = GetTickCount64(), &slot = crashes[i % 3];
         if (slot && now - slot < 5 * 60 * 1000) break;
         slot = now;
@@ -147,7 +147,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             CloseHandle(p);
         }
         keepAlive(L"--guarded", code);
-        restoreTaskbar();
+        restoreSession();
         return 0;
     }
     if (verb == L"--shell") {

@@ -127,12 +127,13 @@ void Glass::applyTheme() {
     solid_ = t.reducedTransparency || t.highContrast;
     bool clear = kind_ == Kind::Clear;
     backdrop_.Brush(solid_ ? nullptr : wuc::CompositionBrush(frostBrush(clear ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
-    float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .70f : .74f);
+    float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .72f : .82f);
     if (clear && !solid_ && wallpaperLuma_ >= 0) {
         // Busy or opposing wallpapers get a stronger tint so that labels keep their contrast.
         float conflict = t.dark ? wallpaperLuma_ : 1 - wallpaperLuma_;
         a = std::clamp(.26f + conflict * .5f, .28f, .70f);
     }
+    if (clear && !solid_ && (covered_ || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
     tint_.Brush(c.CreateColorBrush(uiColor(alpha(solid_ ? t.surface : t.tint, a))));
     auto gradient = [&](Color from, Color mid, Color to) {
         auto g = c.CreateLinearGradientBrush();
@@ -211,7 +212,7 @@ void Glass::updateLens(const RECT& screen) {
 void Glass::setCovered(bool covered) {
     if (covered == covered_) return;
     covered_ = covered;
-    if (lens_) fadeTo(lens_, usesLens() && !covered ? 1.f : 0.f, ms(220));
+    applyTheme();
 }
 
 } // namespace vt

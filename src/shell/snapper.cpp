@@ -1,5 +1,6 @@
 #include "snapper.h"
 #include "apps.h"
+#include "../guard/recover.h"
 
 namespace vt {
 
@@ -50,15 +51,14 @@ void Snapper::start() {
     hooks_.push_back(SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, nullptr, onEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
     // Windows' own drag-to-edge docking is paused for this session so that a drop has one outcome.
     // The change is not written to the user's profile, and Win+Arrow keeps working.
-    if (SystemParametersInfoW(SPI_GETDOCKMOVING, 0, &dockMoving_, 0) && dockMoving_)
-        changedDockMoving_ = SystemParametersInfoW(SPI_SETDOCKMOVING, FALSE, nullptr, 0) != 0;
+    changedDockMoving_ = recover::pauseEdgeDocking();
 }
 
 void Snapper::stop() {
     cancel();
     for (auto h : hooks_) UnhookWinEvent(h);
     hooks_.clear();
-    if (changedDockMoving_) SystemParametersInfoW(SPI_SETDOCKMOVING, TRUE, nullptr, 0);
+    if (changedDockMoving_) recover::resumeEdgeDocking();
     changedDockMoving_ = false;
 }
 
@@ -104,6 +104,10 @@ void Snapper::begin(HWND h) {
     windowScale_ = GetDpiForWindow(h) / 96.f;
     DWORD pid, tid = GetWindowThreadProcessId(h, &pid);
     moveHook_ = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, onEvent, pid, tid, WINEVENT_OUTOFCONTEXT);
+    // With "Show window contents while dragging" off, the window only moves at the end, so the pointer is followed instead.
+    BOOL live = TRUE;
+    SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &live, 0);
+    if (!live) follow_.start(16, [this] { move(); });
 }
 
 void Snapper::enter(HMONITOR m) {
@@ -153,6 +157,7 @@ void Snapper::move() {
 }
 
 void Snapper::cancel() {
+    follow_.stop();
     if (moveHook_) UnhookWinEvent(moveHook_);
     moveHook_ = nullptr;
     armed_ = active_ = false;
@@ -175,6 +180,8 @@ void Snapper::end() {
     HWND h = dragged_;
     move(); // the last pointer position decides
     bool dropped = active_ && active_target_ >= 0 && !primaryButtonDown(); // Escape ends the move with the button still held
+    static const bool trace = GetEnvironmentVariableW(L"VITRINE_TRACE", nullptr, 0) != 0;
+    if (trace) { POINT p; GetCursorPos(&p); log(L"snap: drag ended at %ld,%ld from %ld,%ld, moved %d, target %d, button %d", p.x, p.y, origin_.x, origin_.y, active_, active_target_, primaryButtonDown()); }
     auto target = dropped ? pads_->targets[active_target_] : snap::Target{};
     cancel();
     if (!dropped) return;

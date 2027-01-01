@@ -47,7 +47,7 @@ struct Listener : Window {
         case WM_POWERBROADCAST: Hub::get().powerChanged(); return TRUE;
         case WM_TIMECHANGE: Hub::get().timeChanged(); return 0;
         case WM_QUERYENDSESSION: return TRUE;
-        case WM_ENDSESSION: if (w) { Settings::get().saveNow(); recover::restoreTaskbar(); } return 0;
+        case WM_ENDSESSION: if (w) { Settings::get().saveNow(); recover::restoreSession(); } return 0;
         case WM_COPYDATA: { // another launch passes its arguments on
             auto* d = reinterpret_cast<COPYDATASTRUCT*>(l);
             if (d->dwData != 1 || d->cbData > 8192 || d->cbData % sizeof(wchar_t)) return FALSE;
@@ -65,12 +65,12 @@ void CALLBACK taskbarShown(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWOR
     if (object != OBJID_WINDOW) return;
     wchar_t c[40] = {};
     GetClassNameW(h, c, 40);
-    // Explorer re-shows a secondary taskbar when monitors change.
-    if (!wcscmp(c, L"Shell_SecondaryTrayWnd") && Settings::get().flag("hideTaskbar", true)) ShowWindowAsync(h, SW_HIDE);
+    // Explorer shows its taskbars again when monitors or its auto-hide state change.
+    if ((!wcscmp(c, L"Shell_TrayWnd") || !wcscmp(c, L"Shell_SecondaryTrayWnd")) && Settings::get().flag("hideTaskbar", true)) ShowWindowAsync(h, SW_HIDE);
 }
 
 LONG WINAPI crashed(EXCEPTION_POINTERS* e) {
-    recover::restoreTaskbar();
+    recover::restoreSession();
     log(L"crash %08X at %p (module base %p)", static_cast<unsigned>(e->ExceptionRecord->ExceptionCode), e->ExceptionRecord->ExceptionAddress, GetModuleHandleW(nullptr));
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -109,6 +109,7 @@ void Shell::start(bool asShell) {
     const std::pair<int, UINT> keys[] = { { HkStart, VK_SPACE }, { HkIsland, 'I' }, { HkDock, 'D' }, { HkBar, 'M' }, { HkFiles, 'F' } };
     for (auto [id, vk] : keys) if (!RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk)) log(L"shortcut %d is taken by another app", id);
 
+    g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     applySettings();
     Apps::get().start();
     bar.open();
@@ -116,7 +117,6 @@ void Shell::start(bool asShell) {
     island.open();
     Snapper::get().start();
     Widgets::get().start();
-    g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     Gfx::get().trim();
 }
 
@@ -152,7 +152,7 @@ void Shell::quit(int code) {
     if (g_taskbarHook) UnhookWinEvent(g_taskbarHook);
     Apps::get().stop();
     Hub::get().shutdown();
-    recover::restoreTaskbar();
+    recover::restoreSession();
     for (Window* w : { static_cast<Window*>(&dock), static_cast<Window*>(&bar) }) { APPBARDATA a{ sizeof a, w->hwnd }; SHAppBarMessage(ABM_REMOVE, &a); }
     PostQuitMessage(code);
 }
@@ -205,7 +205,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
         code = static_cast<int>(m.wParam);
     } catch (const winrt::hresult_error& e) {
         log(L"startup failed: %08X %s", static_cast<unsigned>(e.code()), e.message().c_str());
-        recover::restoreTaskbar();
+        recover::restoreSession();
         code = 1;
     }
     log(L"stopped with code %d", code);

@@ -208,7 +208,18 @@ static RECT workArea() { RECT r; SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0
 static UINT_PTR taskbarState() { APPBARDATA a{ sizeof a }; return SHAppBarMessage(ABM_GETSTATE, &a); }
 static UINT_PTR g_taskbarBefore;
 
+static void clearDesktop() { // the test machine's own console windows would cover everything
+    EnumWindows([](HWND h, LPARAM) -> BOOL { wchar_t c[64] = {}; GetClassNameW(h, c, 64); if (IsWindowVisible(h) && (!wcscmp(c, L"ConsoleWindowClass") || !wcscmp(c, L"CASCADIA_HOSTING_WINDOW_CLASS"))) ShowWindowAsync(h, SW_MINIMIZE); return TRUE; }, 0);
+    Sleep(600);
+}
+
 static void startup() {
+    clearDesktop();
+    HWND f = GetForegroundWindow();
+    wchar_t t[200] = {}, c[100] = {};
+    GetWindowTextW(f, t, 200);
+    GetClassNameW(f, c, 100);
+    say(L"INFO", std::wstring(L"in front before the test: ") + c + L" \"" + t + L"\"");
     HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     g_taskbarBefore = taskbarState();
     HANDLE p = run(g_bin + L"\\Vitrine.exe", L"");
@@ -438,10 +449,13 @@ static void widgets(const std::wstring& package) {
     for (auto* w : { L"test.imported", L"vitrine.glance", L"vitrine.monitor" }) { tell(std::wstring(L"--place ") + w); Sleep(200); }
     key({ VK_ESCAPE });
     check(until([] { return shown(L"Imported widget") && shown(L"Glance widget"); }), L"widgets are placed on the desktop");
+    auto onTop = [] { HWND g = vitrine(L"Glance widget"); RECT r{}; GetWindowRect(g, &r); return WindowFromPoint({ (r.left + r.right) / 2, (r.top + r.bottom) / 2 }) == g; };
+    EnumWindows([](HWND h, LPARAM) -> BOOL { if (IsWindowVisible(h) && (GetWindowLongW(h, GWL_STYLE) & WS_MINIMIZEBOX)) ShowWindowAsync(h, SW_MINIMIZE); return TRUE; }, 0);
+    check(until(onTop), L"widgets show on the desktop when windows are minimized");
     key({ VK_LWIN, 'D' });
-    Sleep(2500);
+    Sleep(1500);
+    check(until(onTop), L"widgets stay visible with Show desktop");
     screenshot(L"widgets");
-    key({ VK_LWIN, 'D' });
     HWND g = vitrine(L"Glance widget");
     if (g) {
         RECT r; GetWindowRect(g, &r);
@@ -450,6 +464,8 @@ static void widgets(const std::wstring& package) {
         RECT q; Sleep(300); GetWindowRect(g, &q);
         check(std::abs(q.left - (r.left - 220)) < 4, L"a widget can be moved: " + show(q));
     }
+    key({ VK_LWIN, 'D' });
+    Sleep(800);
 }
 
 static void recovery() {
@@ -701,6 +717,7 @@ int wmain(int argc, wchar_t** argv) {
     g_data = g_out + L"\\data";
     CreateDirectoryW(g_data.c_str(), nullptr);
     DeleteFileW((g_data + L"\\settings.json").c_str());
+    SetEnvironmentVariableW(L"VITRINE_TRACE", L"1");
     SetEnvironmentVariableW(L"VITRINE_DATA", g_data.c_str());
     if (!measuring) g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");
     CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), g_uia.put_void());

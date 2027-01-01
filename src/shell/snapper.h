@@ -32,11 +32,11 @@ private:
     snap::Limits limits_;
     int active_target_ = -1;
     float windowScale_ = 1;
-    BOOL dockMoving_ = TRUE;
+
     bool changedDockMoving_ = false;
     std::unique_ptr<Pads> pads_;
     std::unique_ptr<Preview> preview_;
-    Timer settle_;
+    Timer settle_, follow_;
 };
 
 } // namespace vt

@@ -9,6 +9,7 @@ namespace vt::recover {
 
 inline constexpr wchar_t kKey[] = L"Software\\Vitrine";
 inline constexpr wchar_t kTaskbarState[] = L"TaskbarState";
+inline constexpr wchar_t kEdgeDocking[] = L"EdgeDockingPaused";
 inline constexpr wchar_t kPolicyKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
 inline constexpr wchar_t kReadyEvent[] = L"Local\\VitrineReady";
 inline constexpr wchar_t kQuitMessage[] = L"VitrineQuit";
@@ -48,6 +49,25 @@ inline void restoreTaskbar() {
     SHAppBarMessage(ABM_SETSTATE, &a);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, kKey, kTaskbarState);
 }
+
+// Windows' drag-to-edge docking is paused for the session while snap targets are on. The note in
+// the registry lets another process turn it back on after a crash.
+inline bool pauseEdgeDocking() {
+    BOOL on = FALSE;
+    DWORD one = 1, v = 0, n = sizeof v;
+    if (SystemParametersInfoW(SPI_GETDOCKMOVING, 0, &on, 0) && on) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, kKey, kEdgeDocking, REG_DWORD, &one, sizeof one);
+        return SystemParametersInfoW(SPI_SETDOCKMOVING, FALSE, nullptr, 0) != 0;
+    }
+    return RegGetValueW(HKEY_CURRENT_USER, kKey, kEdgeDocking, RRF_RT_REG_DWORD, nullptr, &v, &n) == ERROR_SUCCESS;
+}
+inline void resumeEdgeDocking() {
+    DWORD v = 0, n = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, kKey, kEdgeDocking, RRF_RT_REG_DWORD, nullptr, &v, &n) != ERROR_SUCCESS) return;
+    SystemParametersInfoW(SPI_SETDOCKMOVING, TRUE, nullptr, 0);
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, kKey, kEdgeDocking);
+}
+inline void restoreSession() { resumeEdgeDocking(); restoreTaskbar(); }
 
 inline std::wstring folder() {
     wchar_t p[1024];

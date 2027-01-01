@@ -186,7 +186,7 @@ void Island::choose(const std::vector<std::string>& ids) {
 }
 
 void Island::open() {
-    create({ .title = L"Vitrine Island", .topmost = true, .noActivate = true, .clickThrough = true }, { 0, 0, 10, 10 });
+    create({ .title = L"Vitrine Island", .topmost = true, .noActivate = true, .clickThrough = true, .owner = Shell::get().bar.hwnd }, { 0, 0, 10, 10 }) /* owned, so it always stays above the bar */;
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
     addGlass(Glass::Kind::Clear, kRestH / 2, { 0, 0, 1, 1 });
     auto& c = Gfx::get().compositor;

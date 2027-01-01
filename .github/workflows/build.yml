@@ -64,6 +64,16 @@ jobs:
         with: { name: installer, path: dist }
       - uses: actions/download-artifact@v5
         with: { name: tests, path: tools }
+      # The hosted Windows 11 image shows the first sign-in privacy pages over the desktop.
+      - &skip-first-run
+        name: Close the first sign-in pages
+        shell: pwsh
+        run: |
+          New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE | Out-Null
+          Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE DisablePrivacyExperience 1 -Type DWord
+          Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle
+          Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name)"; Stop-Process $_ -Force }
+          Start-Sleep 3
       - name: Install, drive with real apps, measure, uninstall
         shell: pwsh
         run: ./tests/run-e2e.ps1 -Setup (Get-Item dist/*-setup.exe) -Tools tools -Out results
@@ -101,6 +111,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with: { name: tests, path: tools }
+      - *skip-first-run
       - name: Download the installer from the release and test it
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }

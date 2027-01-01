@@ -58,6 +58,8 @@ private:
     void savePlaced();
     std::vector<WidgetRef> library_;
     std::vector<std::unique_ptr<Placed>> placed_;
+    void followDesktop();
+    Timer settle_;
     std::unique_ptr<Configure> configure_;
     bool loaded_ = false;
 };

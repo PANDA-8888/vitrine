@@ -381,7 +381,7 @@ struct Widgets::Placed : Window {
     std::string instance, id;
     std::unique_ptr<WidgetRenderer> view;
     Hub::Token data;
-    bool hoverFrame = false, tracking = false;
+    bool hoverFrame = false, tracking = false, raised = false;
 
     void build(const Json& j, WidgetRef w) {
         instance = j["instance"].string();
@@ -402,6 +402,11 @@ struct Widgets::Placed : Window {
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         show(false);
         updateVisibility();
+    }
+    void raise(bool on) {
+        if (raised == on) return;
+        raised = on;
+        SetWindowPos(hwnd, on ? HWND_TOPMOST : HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     void updateVisibility() {
         RECT r = toScreen(client().inset(kShade));
@@ -433,7 +438,7 @@ struct Widgets::Placed : Window {
     void hoverTo(bool on) { if (on != hoverFrame) { hoverFrame = on; invalidate(); } }
     std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) override {
         switch (m) {
-        case WM_WINDOWPOSCHANGING: reinterpret_cast<WINDOWPOS*>(l)->hwndInsertAfter = HWND_BOTTOM; return {};
+        case WM_WINDOWPOSCHANGING: reinterpret_cast<WINDOWPOS*>(l)->hwndInsertAfter = raised ? HWND_TOPMOST : HWND_BOTTOM; return {};
         case WM_NCHITTEST: { // empty areas move the widget and its corner resizes it
             POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) };
             ScreenToClient(hwnd, &p);
@@ -536,7 +541,29 @@ void Widgets::start() {
     Apps::get().geometryChanged.add([this] { visibilityChanged(); });
 }
 void Widgets::stop() { configure_.reset(); placed_.clear(); }
-void Widgets::visibilityChanged() { for (auto& p : placed_) p->updateVisibility(); }
+void Widgets::visibilityChanged() {
+    if (placed_.empty()) return;
+    for (auto& p : placed_) p->updateVisibility();
+    followDesktop();
+    settle_.start(350, [this] { followDesktop(); }, false); // "Show desktop" animates before it settles
+}
+
+// "Show desktop" puts the desktop itself in front of every ordinary window, widgets included.
+// While it is in front, widgets are lifted over it, and they go back once an app is used.
+void Widgets::followDesktop() {
+    auto isDesktop = [](HWND h) { return h && (FindWindowExW(h, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr || h == GetShellWindow()); };
+    HWND front = GetForegroundWindow();
+    wchar_t c[32] = {};
+    GetClassNameW(front, c, 32);
+    bool desktop = isDesktop(front) || !wcscmp(c, L"WorkerW") || !wcscmp(c, L"Progman");
+    DWORD pid = 0;
+    GetWindowThreadProcessId(front, &pid);
+    for (auto& p : placed_) {
+        if (p->raised) { if (!desktop && pid != GetCurrentProcessId()) p->raise(false); continue; }
+        if (!desktop) continue;
+        for (HWND h = GetTopWindow(nullptr); h && h != p->hwnd; h = GetWindow(h, GW_HWNDNEXT)) if (IsWindowVisible(h) && isDesktop(h)) { p->raise(true); break; }
+    }
+}
 
 void Widgets::openPlaced() {
     configure_.reset();
