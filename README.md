@@ -8,6 +8,10 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 
 > The installer is not code signed yet, so Windows SmartScreen may say "Windows protected your PC". Compare the checksum, then choose **More info** and **Run anyway** if you want to go on.
 
+![The dock, the top bar and the settings window in glass over a blue wallpaper](docs/images/settings.png)
+
+![The open island with processor and memory use](docs/images/island.png)
+
 ## What it does
 
 - **Dock.** Start, pinned and running apps and a compact tray in one glass band. Launch, switch, drag to reorder, pin, unpin or hide. Running, active and minimized apps each have their own marker.

@@ -4,7 +4,7 @@ Low resource use is a release criterion. `tests/run-e2e.ps1` measures the instal
 
 ## Budgets
 
-Set from the baselines on Windows 11 on 1 January 2027. The first memory budgets (60 MB idle, 75 MB after use) came from a machine without a graphics card. A real card and a 4K screen add about 16 MB, so these two were raised.
+Set from the baselines on Windows 11 on 1 January 2027. The first memory budgets (60 MB idle, 75 MB after use) came from a machine without a graphics card. A real card and a 4K screen add about 20 MB, so these two were raised.
 
 | What | Budget |
 | --- | --- |
@@ -21,20 +21,23 @@ Set from the baselines on Windows 11 on 1 January 2027. The first memory budgets
 
 Windows 11 Home 25H2 (build 26200), Ryzen 9 3900X, 32 GB, GeForce RTX 2080 Ti (driver 32.0.16.1088). Main screen 3840 by 2160 at 150% and 165 Hz, second screen 2560 by 1440 at 100%. One refresh takes 6.1 ms. One run each on 1 January 2027.
 
-| | Glass | Solid panels |
-| --- | --- | --- |
-| Idle processor, of one logical processor | 0.05% | 0.10% |
-| Idle private memory | 64.4 MB | 65.2 MB |
-| Private memory after use | 68.8 MB | 67.1 MB |
-| Idle GPU memory | 22.5 MB | 20.2 MB |
-| Start to visible dock | 1203 ms | 500 ms |
-| Empty desktop: median, 99%, longest frame | 6.1, 6.2, 6.3 ms | 6.1, 6.1, 6.2 ms |
-| Island opening and closing | 6.1, 7.4, 8.5 ms | 6.1, 7.0, 7.9 ms |
-| Pointer across the dock | 6.1, 7.1, 7.5 ms | 6.1, 6.8, 7.1 ms |
-| Window drag with snap targets | 6.0, 7.0, 7.6 ms | 6.0, 7.0, 7.3 ms |
-| File manager to a listed `System32` | 344 ms | 344 ms |
-| File manager private memory | 60.6 MB | 59.6 MB |
-| First search result in `System32`, after the last key | 328 ms | 328 ms |
+| | Glass, live blur | Glass, blurred wallpaper | Solid panels |
+| --- | --- | --- | --- |
+| Windows transparency effects | On | Off | Off |
+| Idle processor, of one logical processor | 0.16% | 0.00% | 0.10% |
+| Idle private memory | 67.2 MB | 67.8 MB | 65.2 MB |
+| Private memory after use | 69.5 MB | 69.3 MB | 67.1 MB |
+| Idle GPU memory | 27.3 MB | 28.0 MB | 20.2 MB |
+| Start to visible dock | 1.1 to 1.4 s | 1.1 to 1.4 s | 0.5 s |
+| Empty desktop: median, 99%, longest frame | 6.1, 6.3, 6.5 ms | 6.1, 6.4, 6.5 ms | 6.1, 6.1, 6.2 ms |
+| Island opening and closing | 6.1, 8.0, 13.1 ms | 6.1, 7.3, 8.2 ms | 6.1, 7.0, 7.9 ms |
+| Pointer across the dock | 6.1, 7.1, 8.3 ms | 6.1, 7.0, 7.2 ms | 6.1, 6.8, 7.1 ms |
+| Window drag with snap targets | 6.0, 7.1, 8.1 ms | 6.0, 7.1, 7.5 ms | 6.0, 7.0, 7.3 ms |
+| File manager to a listed `System32` | 328 ms | 328 ms | 344 ms |
+| File manager private memory | 60.4 MB | 61.9 MB | 59.6 MB |
+| First search result in `System32`, after the last key | 328 ms | 313 ms | 328 ms |
+
+The solid column comes from an earlier build of the same evening. Wallpaper decoding has since moved off the UI thread to shorten the start with glass. That is not measured on this PC yet.
 
 ## On GitHub's machines
 

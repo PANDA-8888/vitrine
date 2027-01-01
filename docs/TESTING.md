@@ -7,11 +7,24 @@ Every push builds Vitrine, installs it from its installer on two fresh machines 
 | Windows 11 Enterprise, build 26200, Arm | A real Windows 11 desktop. It runs the x64 build under emulation. |
 | Windows Server 2025, build 26100, x64 | Native x64, but a server edition |
 
-Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub offers no clean x64 Windows 11 machine.
+Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub offers no clean x64 Windows 11 machine. The server runs with Windows' transparency effects off, so both kinds of glass are exercised.
+
+## On a real PC
+
+1 January 2027, Windows 11 Home 25H2 on x64 with a GeForce RTX 2080 Ti, a 4K screen at 150% and a second screen at 100%. The PC was in daily use, not a clean installation. Builds were release candidates of 0.1.0.
+
+| Windows transparency effects | Result |
+| --- | --- |
+| Off | 77 of 77 desktop checks |
+| On | 75 of 77. Widgets did not stay visible with Show desktop, so moving one failed too. This is fixed since, and not run again on this PC. |
+
+- Live blur follows what is behind a panel. With transparency effects off, panels show the blurred wallpaper.
+- Snapping across two screens with different scaling lands on the exact pixels.
+- In the run with transparency effects off, the open island showed the wallpaper sharp behind its text. This is fixed since, and not run again on this PC.
 
 ## What passes on both
 
-1 January 2027: 69 of 69 desktop checks on each machine, the install and uninstall checks, and the unit tests.
+1 January 2027: 73 of 73 desktop checks on each machine, the install and uninstall checks, and the unit tests.
 
 - dock, bar and island open
 - recovery guard is running
@@ -32,6 +45,7 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 - the hidden app is saved
 - settings open
 - a hidden app can be shown again from settings
+- settings leaves the dock when it closes
 - dragging reorders the dock
 - the order is saved
 - snap targets appear during a drag and do not take focus
@@ -52,6 +66,9 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 - switching sessions shows the other player
 - pause reaches the player and its state comes back
 - next track reaches the player
+- the tray button brings up Windows' notification icons
+- the hidden icons open
+- the Windows taskbar hides again afterwards
 - the control panel opens from the bar
 - the calendar opens from the clock
 - bar menus open
@@ -85,10 +102,10 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 
 ## Not tested yet
 
-- A real graphics card: the look of the live blur, GPU memory and smoothness
-- Two or more screens, and screens with different scaling
+- Glass over white windows on a real graphics card
+- Screens that are connected or removed while Vitrine runs
 - Replacing Explorer at a real sign-in, and holding Shift to skip it
 - Sound, Wi-Fi, Bluetooth and battery controls with real hardware
-- High contrast, reduced motion and reduced transparency, beyond reading the code
+- High contrast and reduced motion, beyond reading the code
 - A screen reader session, although every check above finds controls through UI Automation
 - A clean Windows 11 installation on x64
