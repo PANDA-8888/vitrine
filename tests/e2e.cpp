@@ -509,7 +509,11 @@ static void widgets(const std::wstring& package) {
     check(until(onTop), L"widgets show on the desktop when windows are minimized");
     key({ VK_LWIN, 'D' });
     Sleep(1500);
-    check(until(onTop), L"widgets stay visible with Show desktop");
+    if (!check(until(onTop), L"widgets stay visible with Show desktop")) {
+        auto name = [](HWND h) { wchar_t c[80] = {}; if (h) GetClassNameW(h, c, 80); return std::wstring(c); };
+        RECT r{}; GetWindowRect(vitrine(L"Glance widget"), &r);
+        say(L"NOTE", L"in front: " + name(GetForegroundWindow()) + L", over the widget: " + name(WindowFromPoint({ (r.left + r.right) / 2, (r.top + r.bottom) / 2 })));
+    }
     screenshot(L"widgets");
     HWND g = vitrine(L"Glance widget");
     if (g) {

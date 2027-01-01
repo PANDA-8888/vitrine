@@ -31,6 +31,8 @@ public:
 private:
     void rebuildShadow();
     HWND hwnd_ = nullptr;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    int lensVersion_ = 0;
     Kind kind_ = Kind::Frosted;
     float radius_ = 0, scale_ = 1;
     bool solid_ = false, covered_ = false;

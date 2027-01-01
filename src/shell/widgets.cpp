@@ -545,7 +545,8 @@ void Widgets::visibilityChanged() {
     if (placed_.empty()) return;
     for (auto& p : placed_) p->updateVisibility();
     followDesktop();
-    settle_.start(350, [this] { followDesktop(); }, false); // "Show desktop" animates before it settles
+    // "Show desktop" animates, and nothing announces when it has settled.
+    settle_.start(350, [this] { followDesktop(); settle_.start(900, [this] { followDesktop(); }, false); }, false);
 }
 
 // "Show desktop" puts the desktop itself in front of every ordinary window, widgets included.
@@ -558,9 +559,10 @@ void Widgets::followDesktop() {
     bool desktop = isDesktop(front) || !wcscmp(c, L"WorkerW") || !wcscmp(c, L"Progman");
     DWORD pid = 0;
     GetWindowThreadProcessId(front, &pid);
+    bool app = !desktop && pid != GetCurrentProcessId() && isAppWindow(front) && !IsIconic(front);
     for (auto& p : placed_) {
-        if (p->raised) { if (!desktop && pid != GetCurrentProcessId()) p->raise(false); continue; }
-        if (!desktop) continue;
+        if (p->raised) { if (app) p->raise(false); continue; }
+        if (app) continue; // helper windows of Explorer can hold the focus while the desktop is shown
         for (HWND h = GetTopWindow(nullptr); h && h != p->hwnd; h = GetWindow(h, GW_HWNDNEXT)) if (IsWindowVisible(h) && isDesktop(h)) { p->raise(true); break; }
     }
 }

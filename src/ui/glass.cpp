@@ -271,20 +271,29 @@ void Glass::updateLens(const RECT& screen) {
     p.soften = static_cast<int>(scale_ + .5f);
     int pad = static_cast<int>(40 * scale_), w = screen.right - screen.left, h = screen.bottom - screen.top;
     if (w <= 0 || h <= 0) return;
-    auto src = wallpaperRegion({ screen.left - pad, screen.top - pad, screen.right + pad, screen.bottom + pad });
-    if (!src) return;
-    double sum = 0;
-    size_t n = 0;
-    for (size_t i = 0; i < src->px.size(); i += 37, ++n) {
-        uint32_t c = src->px[i];
-        sum += (.2126 * (c >> 16 & 255) + .7152 * (c >> 8 & 255) + .0722 * (c & 255)) / 255;
-    }
-    wallpaperLuma_ = static_cast<float>(sum / std::max<size_t>(n, 1));
-    auto out = std::make_shared<lens::Image>(lens::refract(*src, w, h, pad, p));
-    lensSurface_.resize(w, h);
-    lens_.Size({ 0, 0 }); // sized by RelativeSizeAdjustment
-    lensSurface_.draw(1, [&](Canvas& c) { c.image(out, RectF::xywh(0, 0, static_cast<float>(w), static_cast<float>(h))); });
-    applyTheme();
+    // Decoding a large wallpaper takes a noticeable moment, so it stays off the UI thread.
+    int version = ++lensVersion_;
+    RECT area{ screen.left - pad, screen.top - pad, screen.right + pad, screen.bottom + pad };
+    background([=, this, alive = std::weak_ptr<int>(alive_)] {
+        auto src = wallpaperRegion(area);
+        if (!src) return;
+        double sum = 0;
+        size_t n = 0;
+        for (size_t i = 0; i < src->px.size(); i += 37, ++n) {
+            uint32_t c = src->px[i];
+            sum += (.2126 * (c >> 16 & 255) + .7152 * (c >> 8 & 255) + .0722 * (c & 255)) / 255;
+        }
+        float luma = static_cast<float>(sum / std::max<size_t>(n, 1));
+        auto out = std::make_shared<lens::Image>(lens::refract(*src, w, h, pad, p));
+        post([=, this] {
+            if (alive.expired() || version != lensVersion_) return;
+            wallpaperLuma_ = luma;
+            lensSurface_.resize(w, h);
+            lens_.Size({ 0, 0 }); // sized by RelativeSizeAdjustment
+            lensSurface_.draw(1, [&](Canvas& c) { c.image(out, RectF::xywh(0, 0, static_cast<float>(w), static_cast<float>(h))); });
+            applyTheme();
+        });
+    });
 }
 
 void Glass::setCovered(bool covered) {
