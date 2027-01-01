@@ -12,6 +12,7 @@ constexpr wchar_t kRun[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 struct SettingsWindow;
 std::unique_ptr<SettingsWindow> g_settings;
+void closeSettings();
 
 std::wstring windowsVersion() {
     OSVERSIONINFOW v{ sizeof v };
@@ -79,7 +80,7 @@ struct SettingsWindow : Window {
             c.selected = on;
             if (on) ui.fillRound(RectF::xywh(b.l, b.cy() - 7, 3, 14), 1.5f, t.accent);
         }
-        ui.button("close", RectF::xywh(r.r - 42, r.t + 10, 32, 32), "close", L"", [] { post([] { g_settings.reset(); Gfx::get().trim(); }); }, { .iconSize = 16 }).name = L"Close settings";
+        ui.button("close", RectF::xywh(r.r - 42, r.t + 10, 32, 32), "close", L"", [] { post([] { closeSettings(); Gfx::get().trim(); }); }, { .iconSize = 16 }).name = L"Close settings";
         r = r.inset(24, 16);
         for (auto& [id, icon, title] : pages) if (page == id) ui.label(title, r.takeTop(30, 10), { 19, 650 });
         if (!notice.empty()) {
@@ -274,10 +275,11 @@ struct SettingsWindow : Window {
         ui.label(Gfx::get().software ? L"Graphics: software rendering" : L"Graphics: hardware accelerated", p.takeTop(22, 12), { 12 }, theme().dim);
         ui.button("log", p.takeTop(34).takeLeft(150), "document", L"Open the log", [] { ShellExecuteW(nullptr, L"open", (dataFolder() + L"\\vitrine.log").c_str(), nullptr, nullptr, SW_SHOWNORMAL); }, { .filled = true });
     }
-    bool onKey(int vk, bool, bool, bool) override { if (vk != VK_ESCAPE) return false; post([] { g_settings.reset(); }); return true; }
+    bool onKey(int vk, bool, bool, bool) override { if (vk != VK_ESCAPE) return false; post([] { closeSettings(); }); return true; }
     void onDrop(const std::vector<std::wstring>& files) override { page = "widgets"; for (auto& f : files) { auto e = w_import(f); say(e.empty() ? L"The widget was installed." : e, !e.empty()); } }
     std::optional<LRESULT> onMessage(UINT m, WPARAM, LPARAM l) override {
-        if (m == WM_CLOSE) { post([] { g_settings.reset(); }); return 0; }
+        if (m == WM_CLOSE) { post([] { closeSettings(); }); return 0; }
+        if (m == WM_SHOWWINDOW || m == WM_ACTIVATE || m == WM_SIZE) Apps::get().rescanSoon();
         if (m != WM_NCHITTEST) return {};
         POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) };
         ScreenToClient(hwnd, &p);
@@ -285,6 +287,9 @@ struct SettingsWindow : Window {
         return y < kShade + 48 && !at(p.x / scale, y) ? HTCAPTION : HTCLIENT;
     }
 };
+
+// Window events skip our own process, so the dock is told that this window is gone.
+void closeSettings() { g_settings.reset(); Apps::get().rescanSoon(); }
 
 } // namespace
 

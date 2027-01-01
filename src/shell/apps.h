@@ -38,6 +38,7 @@ public:
     static void minimize(HWND h);
     static void close(HWND h);
     void rescan();
+    void rescanSoon(UINT ms = 40) { if (!scan_.running()) scan_.start(ms, [this] { rescan(); geometryChanged(); }, false); }
     bool ready() const { return loaded_; }
 
 private:

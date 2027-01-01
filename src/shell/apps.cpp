@@ -204,7 +204,7 @@ void CALLBACK Apps::onEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG object, LONG c
     auto& a = get();
     if (ev != EVENT_SYSTEM_FOREGROUND && GetAncestor(h, GA_ROOT) != h) return;
     if (ev == EVENT_OBJECT_NAMECHANGE && std::none_of(a.windows.begin(), a.windows.end(), [&](auto& w) { return w.hwnd == h; })) return;
-    if (!a.scan_.running()) a.scan_.start(ev == EVENT_OBJECT_NAMECHANGE ? 250 : 40, [&a] { a.rescan(); a.geometryChanged(); }, false);
+    a.rescanSoon(ev == EVENT_OBJECT_NAMECHANGE ? 250 : 40);
 }
 
 void Apps::start() {

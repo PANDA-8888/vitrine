@@ -287,17 +287,21 @@ static void dockStates(HWND n) {
     check(pick(L"Hide from dock") && until([&] { return dockId(L"notepad").empty(); }), L"an app can be hidden while it runs");
     until([] { return slurp(g_data + L"\\settings.json").find("\"hidden\"") != std::string::npos; }, 2000);
     check(slurp(g_data + L"\\settings.json").find("otepad") != std::string::npos, L"the hidden app is saved");
+    std::vector<std::wstring> before;
+    for (auto& [i, r] : elements(dock, L"app:")) before.push_back(i);
     tell(L"--settings dock");
     HWND set = nullptr;
     check(until([&] { set = vitrine(L"Vitrine settings"); return set && IsWindowVisible(set); }), L"settings open");
     Sleep(300);
     screenshot(L"settings-dock");
+    std::wstring own; // the settings window's own dock icon
+    until([&] { for (auto& [i, r] : elements(dock, L"app:")) if (std::find(before.begin(), before.end(), i) == before.end() && property(dock, i.c_str()).find(L"Vitrine") != std::wstring::npos) own = i; return !own.empty(); });
     std::wstring showId;
     for (auto& [i, r] : elements(set, L"show:")) showId = i;
     check(!showId.empty() && clickOn(set, showId.c_str()) && until([&] { return !dockId(L"notepad").empty(); }), L"a hidden app can be shown again from settings");
     key({ VK_ESCAPE });
-
-    Sleep(1200); // the settings window leaves the dock first
+    check(!own.empty() && until([&] { return !element(dock, own.c_str()); }), L"settings leaves the dock when it closes");
+    Sleep(600);
     // Reorder by dragging the last icon to the front
     auto apps = elements(dock, L"app:");
     if (apps.size() >= 2) {
