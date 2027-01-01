@@ -284,6 +284,7 @@ RectF Island::target() const {
 void Island::animate(bool animated) {
     RectF r = target();
     glass->setRect({ r.l * scale, r.t * scale, r.r * scale, r.b * scale }, animated);
+    glass->setSoft(expanded_);
     glass->setRadius((expanded_ ? 26.f : kRestH / 2) * scale, animated);
     fadeTo(page_, expanded_ ? 1.f : 0.f, animated ? (expanded_ ? 170 : 90) : 0);
     fadeTo(compact_.visual, expanded_ ? 0.f : 1.f, animated ? (expanded_ ? 80 : 190) : 0);

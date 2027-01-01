@@ -408,6 +408,12 @@ struct Widgets::Placed : Window {
         raised = on;
         SetWindowPos(hwnd, on ? HWND_TOPMOST : HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
+    bool overlapped() const {
+        RECT r, x;
+        GetWindowRect(hwnd, &r);
+        for (auto& w : Apps::get().windows) { RECT f = frameBounds(w.hwnd); if (!w.minimized && IntersectRect(&x, &f, &r)) return true; }
+        return false;
+    }
     void updateVisibility() {
         RECT r = toScreen(client().inset(kShade));
         bool covered = Shell::get().fullscreen;
@@ -563,6 +569,9 @@ void Widgets::followDesktop() {
     for (auto& p : placed_) {
         if (p->raised) { if (app) p->raise(false); continue; }
         if (app) continue; // helper windows of Explorer can hold the focus while the desktop is shown
+        // With the desktop in front and no window in the way, lifting early costs nothing, and "Show
+        // desktop" can then come without any event of its own.
+        if (desktop && !p->overlapped()) { p->raise(true); continue; }
         for (HWND h = GetTopWindow(nullptr); h && h != p->hwnd; h = GetWindow(h, GW_HWNDNEXT)) if (IsWindowVisible(h) && isDesktop(h)) { p->raise(true); break; }
     }
 }

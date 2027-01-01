@@ -493,6 +493,8 @@ static void panels() {
     Sleep(300); screenshot(L"bar-menu"); key({ VK_ESCAPE });
 }
 
+static std::vector<HWND> g_minimized; // other programs' windows, put back at the end
+
 static void widgets(const std::wstring& package) {
     if (GetFileAttributesW(package.c_str()) == INVALID_FILE_ATTRIBUTES) { skip(L"no sample package at " + package); return; }
     tell(L"--import \"" + package + L"\"");
@@ -505,7 +507,7 @@ static void widgets(const std::wstring& package) {
     key({ VK_ESCAPE });
     check(until([] { return shown(L"Imported widget") && shown(L"Glance widget"); }), L"widgets are placed on the desktop");
     auto onTop = [] { HWND g = vitrine(L"Glance widget"); RECT r{}; GetWindowRect(g, &r); return WindowFromPoint({ (r.left + r.right) / 2, (r.top + r.bottom) / 2 }) == g; };
-    EnumWindows([](HWND h, LPARAM) -> BOOL { if (IsWindowVisible(h) && (GetWindowLongW(h, GWL_STYLE) & WS_MINIMIZEBOX)) ShowWindowAsync(h, SW_MINIMIZE); return TRUE; }, 0);
+    EnumWindows([](HWND h, LPARAM) -> BOOL { if (IsWindowVisible(h) && (GetWindowLongW(h, GWL_STYLE) & WS_MINIMIZEBOX) && !IsIconic(h)) { g_minimized.push_back(h); ShowWindowAsync(h, SW_MINIMIZE); } return TRUE; }, 0);
     check(until(onTop), L"widgets show on the desktop when windows are minimized");
     key({ VK_LWIN, 'D' });
     Sleep(1500);
@@ -799,6 +801,7 @@ int wmain(int argc, wchar_t** argv) {
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
     fileManager();
     recovery();
+    for (size_t i = g_minimized.size(); i-- > 0;) if (IsWindow(g_minimized[i]) && IsIconic(g_minimized[i])) ShowWindowAsync(g_minimized[i], SW_RESTORE);
     wchar_t b[100];
     swprintf(b, 100, L"%d passed, %d failed, %d skipped", g_passed, g_failed, g_skipped);
     say(L"DONE", b);

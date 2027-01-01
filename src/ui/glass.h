@@ -23,6 +23,8 @@ public:
     void updateLens(const RECT& screen);
     // True while a window sits behind clear glass: the live backdrop replaces the lens.
     void setCovered(bool covered);
+    // True while clear glass carries a page of text: what is behind is blurred instead of refracted.
+    void setSoft(bool soft);
     bool usesLens() const { return kind_ == Kind::Clear && !solid_; }
     wuc::ContainerVisual root{ nullptr };      // everything
     wuc::ContainerVisual content{ nullptr };   // clipped to the glass shape
@@ -35,7 +37,7 @@ private:
     int lensVersion_ = 0;
     Kind kind_ = Kind::Frosted;
     float radius_ = 0, scale_ = 1;
-    bool solid_ = false, covered_ = false;
+    bool solid_ = false, covered_ = false, soft_ = false;
     wuc::SpriteVisual shadow_{ nullptr }, backdrop_{ nullptr }, still_{ nullptr }, lens_{ nullptr }, tint_{ nullptr };
     wuc::ShapeVisual rim_{ nullptr };
     wuc::CompositionRoundedRectangleGeometry clip_{ nullptr }, outer_{ nullptr }, inner_{ nullptr };

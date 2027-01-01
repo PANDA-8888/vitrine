@@ -202,7 +202,7 @@ void Glass::applyTheme() {
     bool clear = kind_ == Kind::Clear;
     bool live = t.liveBackdrop;
     still_.IsVisible(!solid_ && !live);
-    backdrop_.Brush(solid_ || !live ? nullptr : wuc::CompositionBrush(frostBrush(clear ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
+    backdrop_.Brush(solid_ || !live ? nullptr : wuc::CompositionBrush(frostBrush(clear && !soft_ ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
     float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .72f : .82f);
     if (clear && !solid_ && wallpaperLuma_ >= 0) {
         // Busy or opposing wallpapers get a stronger tint so that labels keep their contrast.
@@ -210,7 +210,7 @@ void Glass::applyTheme() {
         a = std::clamp(.26f + conflict * .5f, .28f, .70f);
     }
     if (!clear && !solid_ && !live) a = t.dark ? .64f : .76f; // a soft still needs less tint than unknown content
-    if (clear && !solid_ && ((covered_ && live) || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
+    if (clear && !solid_ && (soft_ || (covered_ && live) || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
     tint_.Brush(c.CreateColorBrush(uiColor(alpha(solid_ ? t.surface : t.tint, a))));
     auto gradient = [&](Color from, Color mid, Color to) {
         auto g = c.CreateLinearGradientBrush();
@@ -232,7 +232,7 @@ void Glass::applyTheme() {
         innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .35f), rgb(0xFFFFFF, .05f), rgb(0x0B1220, .06f)) : nullptr);
     }
     shadow_.IsVisible(!t.highContrast);
-    if (lens_) fadeTo(lens_, usesLens() && !(covered_ && live) && wallpaperLuma_ >= 0 ? 1.f : 0.f);
+    if (lens_) fadeTo(lens_, usesLens() && !soft_ && !(covered_ && live) && wallpaperLuma_ >= 0 ? 1.f : 0.f);
     rebuildShadow();
     place();
 }
@@ -294,6 +294,12 @@ void Glass::updateLens(const RECT& screen) {
             applyTheme();
         });
     });
+}
+
+void Glass::setSoft(bool soft) {
+    if (soft == soft_) return;
+    soft_ = soft;
+    applyTheme();
 }
 
 void Glass::setCovered(bool covered) {
