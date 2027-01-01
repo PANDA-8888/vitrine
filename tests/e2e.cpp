@@ -297,6 +297,7 @@ static void dockStates(HWND n) {
     check(!showId.empty() && clickOn(set, showId.c_str()) && until([&] { return !dockId(L"notepad").empty(); }), L"a hidden app can be shown again from settings");
     key({ VK_ESCAPE });
 
+    Sleep(1200); // the settings window leaves the dock first
     // Reorder by dragging the last icon to the front
     auto apps = elements(dock, L"app:");
     if (apps.size() >= 2) {
@@ -309,7 +310,7 @@ static void dockStates(HWND n) {
     }
 }
 
-static POINT caption(HWND h) { RECT r = frame(h); return { r.left + (r.right - r.left) * 45 / 100, r.top + 14 }; }
+static POINT caption(HWND h) { RECT r = frame(h); return { r.right - MulDiv(160, GetDpiForWindow(h), 96), r.top + MulDiv(14, GetDpiForWindow(h), 96) }; } // clear of tabs and of the window buttons
 
 static void snapping(HWND n) {
     ShowWindow(n, SW_RESTORE);

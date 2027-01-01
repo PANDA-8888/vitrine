@@ -95,9 +95,10 @@ jobs:
         with: { name: installer, path: dist }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          grep -q "\"${GITHUB_REF_NAME#v}\"" src/version.h || { echo "The tag does not match src/version.h"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"; notes="docs/releases/v${version%%-*}.md"
+          grep -q "\"${version%%-*}\"" src/version.h || { echo "The tag does not match src/version.h"; exit 1; }
           gh release delete "$GITHUB_REF_NAME" --yes 2>/dev/null || true
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Vitrine ${GITHUB_REF_NAME#v}" --notes-file docs/releases/"$GITHUB_REF_NAME".md
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Vitrine $version" --notes-file "$notes"
 
   verify-download:
     needs: draft
@@ -133,4 +134,8 @@ jobs:
     permissions: { contents: write }
     steps:
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease ;;
+            *) gh release edit "$GITHUB_REF_NAME" --draft=false --latest ;;
+          esac
