@@ -69,7 +69,7 @@ struct SettingsWindow : Window {
         nav = nav.inset(12, 16);
         ui.label(L"Vitrine", nav.takeTop(30, 12).inset(8, 0), { 18, 700 });
         const std::tuple<const char*, const char*, const wchar_t*> pages[] = { { "general", "settings", L"General" }, { "dock", "desktop", L"Dock" }, { "island", "grid", L"Island" }, { "windows", "window", L"Snapping" },
-            { "widgets", "widget", L"Widgets" }, { "recovery", "restart", L"Sign-in and recovery" }, { "about", "info", L"About" } };
+            { "widgets", "widget", L"Widgets" }, { "recovery", "restart", L"Recovery" }, { "about", "info", L"About" } };
         for (auto& [id, icon, title] : pages) {
             RectF b = nav.takeTop(34, 3);
             bool on = page == id;

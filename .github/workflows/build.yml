@@ -72,7 +72,7 @@ jobs:
           New-Item -Force HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE | Out-Null
           Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE DisablePrivacyExperience 1 -Type DWord
           Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle
-          Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name)"; Stop-Process $_ -Force }
+          Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, wsl -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name)"; Stop-Process $_ -Force }
           Start-Sleep 3
       - name: Install, drive with real apps, measure, uninstall
         shell: pwsh

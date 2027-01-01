@@ -112,7 +112,7 @@ struct TimerModule : Module {
         RectF row = r.takeTop(32, 8);
         static const int minutes[] = { 1, 5, 10, 25 };
         float w = (row.w() - 18) / 4;
-        for (int m : minutes) ui.button("t" + std::to_string(m), row.takeLeft(w, 6), "", format(L"%d min", m), [m] { Hub::get().startTimer(m * 60); }, { .filled = true, .text = 12 });
+        for (int m : minutes) ui.button("t" + std::to_string(m), row.takeLeft(w, 6), "", format(L"%d m", m), [m] { Hub::get().startTimer(m * 60); }, { .filled = true, .text = 12 }).name = format(L"%d minutes", m);
         row = r.takeTop(36, 6);
         ui.button("toggle", row.takeLeft(row.w() / 2 - 20, 6), s.running ? "pause" : "play", s.running ? L"Pause" : L"Start", [] { Hub::get().toggleTimer(); }, { .radius = 11, .primary = true });
         ui.button("minus", row.takeLeft(36, 4), "minus", L"", [] { auto& x = Hub::get().timer; if (!x.running) { x.total = std::max(60.0, x.total - 60); Hub::get().resetTimer(); } }, { .filled = true }).name = L"One minute less";

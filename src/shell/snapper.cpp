@@ -80,9 +80,11 @@ void Snapper::begin(HWND h) {
     cancel();
     if (!isAppWindow(h) || !primaryButtonDown() || isElevatedWindow(h)) return; // windows we may not move get no targets
     GetCursorPos(&origin_);
-    DWORD_PTR hit = HTCAPTION;
-    SendMessageTimeoutW(h, WM_NCHITTEST, 0, MAKELPARAM(origin_.x, origin_.y), SMTO_ABORTIFHUNG, 100, &hit);
-    if ((hit >= HTLEFT && hit <= HTBOTTOMRIGHT) || hit == HTGROWBOX) return; // a resize, not a move
+    // The pointer shape tells a resize from a move. Its position can't: by now it may have crossed the window's edge.
+    CURSORINFO ci{ sizeof ci };
+    if (GetCursorInfo(&ci)) for (auto id : { IDC_SIZENS, IDC_SIZEWE, IDC_SIZENWSE, IDC_SIZENESW }) if (ci.hCursor == LoadCursorW(nullptr, id)) return;
+    startSize_ = frameBounds(h);
+    wasZoomed_ = IsZoomed(h);
     dragged_ = h;
     armed_ = true;
     limits_ = {};
@@ -139,6 +141,9 @@ void Snapper::move() {
     GetCursorPos(&p);
     if (!active_) {
         if (std::hypot(p.x - origin_.x, p.y - origin_.y) < 12 * windowScale_) return;
+        RECT f = frameBounds(dragged_);
+        bool sized = f.right - f.left != startSize_.right - startSize_.left || f.bottom - f.top != startSize_.bottom - startSize_.top;
+        if (sized && !wasZoomed_ && MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) == MonitorFromPoint(origin_, MONITOR_DEFAULTTONEAREST)) { cancel(); return; } // a resize with a custom pointer
         active_ = true;
     }
     HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);

@@ -211,6 +211,8 @@ static UINT_PTR g_taskbarBefore;
 static void clearDesktop() { // the test machine's own console windows would cover everything
     EnumWindows([](HWND h, LPARAM) -> BOOL { wchar_t c[64] = {}; GetClassNameW(h, c, 64); if (IsWindowVisible(h) && (!wcscmp(c, L"ConsoleWindowClass") || !wcscmp(c, L"CASCADIA_HOSTING_WINDOW_CLASS"))) ShowWindowAsync(h, SW_MINIMIZE); return TRUE; }, 0);
     Sleep(600);
+    key({ VK_ESCAPE }); // closes the Windows Start menu when it opened by itself
+    Sleep(600);
 }
 
 static void startup() {

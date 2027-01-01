@@ -37,6 +37,8 @@ private:
     std::unique_ptr<Pads> pads_;
     std::unique_ptr<Preview> preview_;
     Timer settle_, follow_;
+    RECT startSize_{};
+    bool wasZoomed_ = false;
 };
 
 } // namespace vt

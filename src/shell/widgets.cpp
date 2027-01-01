@@ -590,11 +590,19 @@ void Widgets::place(const std::string& id) {
     if (!w) return;
     RECT work = monitorRect(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), true);
     float k = monitorScale(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
-    int n = static_cast<int>(placed_.size()), step = static_cast<int>(34 * k);
+    int n = static_cast<int>(placed_.size());
     Json j = Json::object();
     j.set("instance", std::to_string(GetTickCount64()) + "-" + std::to_string(n)).set("id", id);
     int width = static_cast<int>((w->package.manifest.width + 2 * kShade) * k);
-    j.set("x", static_cast<int>(work.right - width - (n % 8) * step)).set("y", static_cast<int>(work.top + (n % 8) * step)).set("settings", Json::object());
+    int height = static_cast<int>((w->package.manifest.height + 2 * kShade) * k), step = static_cast<int>(20 * k), shade = static_cast<int>(kShade * k);
+    POINT at{ work.right - width, work.top };
+    // The first free place, from the top right corner down and then to the left.
+    for (LONG x = at.x, found = 0; x >= work.left && !found; x -= step) for (LONG y = work.top; y + height <= work.bottom && !found; y += step) {
+        RECT want{ x + shade, y + shade, x + width - shade, y + height - shade }, other, both;
+        found = std::none_of(placed_.begin(), placed_.end(), [&](auto& p) { GetWindowRect(p->hwnd, &other); InflateRect(&other, -shade / 2, -shade / 2); return IntersectRect(&both, &want, &other) != 0; });
+        if (found) at = { x, y };
+    }
+    j.set("x", static_cast<int>(at.x)).set("y", static_cast<int>(at.y)).set("settings", Json::object());
     auto p = std::make_unique<Placed>();
     p->build(j, w);
     placed_.push_back(std::move(p));
