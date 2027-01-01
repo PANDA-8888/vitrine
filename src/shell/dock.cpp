@@ -273,23 +273,38 @@ void Dock::paint(Ui& ui) {
         k.name = k.tip = name;
     };
     trayButton("tray", "tray", L"Notification icons", [] {
-        // Other apps' notification icons belong to the Windows taskbar, so that is what opens.
-        Shell::get().taskbarWanted = true;
+        // Other apps' notification icons belong to the Windows taskbar, so that is what opens. It
+        // takes the dock's place for the moment.
+        static Timer step;
+        static int ticks;
+        auto keys = [](std::initializer_list<WORD> ks) {
+            std::vector<INPUT> in;
+            for (int up = 0; up < 2; ++up) for (size_t i = 0; i < ks.size(); ++i) {
+                INPUT k{}; k.type = INPUT_KEYBOARD;
+                k.ki.wVk = *(ks.begin() + (up ? ks.size() - 1 - i : i));
+                k.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+                in.push_back(k);
+            }
+            SendInput(static_cast<UINT>(in.size()), in.data(), sizeof(INPUT));
+        };
+        auto& sh = Shell::get();
+        if (sh.taskbarWanted) return;
+        sh.taskbarWanted = true;
+        sh.dock.hide();
         recover::eachTaskbar([](HWND h) { ShowWindowAsync(h, SW_SHOWNA); });
-        INPUT in[4]{};
-        WORD keys[] = { VK_LWIN, 'B', 'B', VK_LWIN };
-        for (int i = 0; i < 4; ++i) { in[i].type = INPUT_KEYBOARD; in[i].ki.wVk = keys[i]; in[i].ki.dwFlags = i > 1 ? KEYEVENTF_KEYUP : 0; }
-        SendInput(4, in, sizeof(INPUT));
-        static Timer back;
-        back.start(6000, [] {
+        ticks = 0;
+        step.start(250, [keys] {
             HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr), fg = GetForegroundWindow();
             wchar_t cls[64] = {};
             if (fg) GetClassNameW(fg, cls, 64);
-            bool inUse = fg == bar || !wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") || !wcscmp(cls, L"NotifyIconOverflowWindow");
-            if (inUse) return;
-            back.stop();
-            Shell::get().taskbarWanted = false;
-            if (Settings::get().flag("hideTaskbar", true)) recover::hideTaskbar();
+            if (++ticks == 2) keys({ VK_LWIN, 'B' });               // focus the notification area
+            if (ticks == 4 && fg == bar) keys({ VK_RETURN });       // open its hidden icons
+            if (ticks < 12 || fg == bar || !wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") || !wcscmp(cls, L"NotifyIconOverflowWindow")) return;
+            step.stop();
+            auto& s = Shell::get();
+            s.taskbarWanted = false;
+            s.applySettings();
+            if (!s.fullscreen) ShowWindow(s.dock.hwnd, SW_SHOWNOACTIVATE);
         });
     });
     std::wstring net = hub.online ? hub.networkName : L"Not connected";

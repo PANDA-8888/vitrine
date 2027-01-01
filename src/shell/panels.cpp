@@ -206,7 +206,7 @@ struct Controls : Flyout {
         row = r.takeTop(64, 12);
         if (h.hasBattery) tile("battery", row.takeLeft(w, 10), h.charging ? "bolt" : "battery", format(L"Battery %.0f%%", h.battery * 100), h.charging ? L"Plugged in" : h.saver ? L"Battery saver" : L"On battery", h.charging, uri(L"ms-settings:batterysaver"));
         else tile("display", row.takeLeft(w, 10), "desktop", L"Display", L"Screen settings", false, uri(L"ms-settings:display"));
-        tile("theme", row, t.dark ? "moon" : "sun", t.dark ? L"Dark" : L"Light", L"Vitrine appearance", t.dark, [] { Settings::get().set("appearance", theme().dark ? "light" : "dark"); refreshTheme(); });
+        tile("theme", row, t.dark ? "moon" : "sun", t.dark ? L"Dark" : L"Light", L"Appearance", t.dark, [] { Settings::get().set("appearance", theme().dark ? "light" : "dark"); refreshTheme(); });
         RectF box = r.takeTop(82);
         ui.fillRound(box, 14, t.fill);
         RectF in = box.inset(14, 11);

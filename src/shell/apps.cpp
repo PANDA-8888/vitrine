@@ -192,6 +192,10 @@ void Apps::rescan() {
     for (auto it = keys_.begin(); it != keys_.end();) it = IsWindow(it->first) ? std::next(it) : keys_.erase(it);
     HWND fg = GetForegroundWindow();
     fg = fg ? GetAncestor(fg, GA_ROOTOWNER) : nullptr;
+    DWORD owner = 0;
+    if (fg) GetWindowThreadProcessId(fg, &owner);
+    auto listed = [&](HWND h) { return std::any_of(next.begin(), next.end(), [&](auto& w) { return w.hwnd == h; }); };
+    if (owner == GetCurrentProcessId() && !listed(fg) && listed(active)) fg = active; // using the dock or bar keeps the last app
     bool same = next.size() == windows.size() && fg == active && std::equal(next.begin(), next.end(), windows.begin(), [](auto& a, auto& b) {
         return a.hwnd == b.hwnd && a.app == b.app && a.title == b.title && a.minimized == b.minimized; });
     windows = std::move(next);

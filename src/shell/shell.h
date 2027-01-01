@@ -148,7 +148,7 @@ void openControls(RECT anchor);
 void openCalendar(RECT anchor);
 void closeFlyout();
 bool flyoutRecentlyClosed(const std::string& name);
-void openSettings(const std::string& page = "general");
+void openSettings(const std::string& page = "general", const std::wstring& notice = {}, bool bad = false);
 void sessionMenuItems(std::vector<MenuItem>& out);
 
 class Shell {

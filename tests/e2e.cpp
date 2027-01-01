@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <unknwn.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
+#pragma comment(lib, "shcore")
 #include <shobjidl.h>
 #include <dwmapi.h>
 #include <uiautomation.h>
@@ -296,6 +298,7 @@ static void dockStates(HWND n) {
     screenshot(L"settings-dock");
     std::wstring own; // the settings window's own dock icon
     until([&] { for (auto& [i, r] : elements(dock, L"app:")) if (std::find(before.begin(), before.end(), i) == before.end() && property(dock, i.c_str()).find(L"Vitrine") != std::wstring::npos) own = i; return !own.empty(); });
+    clickOn(set, L"page:general"); Sleep(500); screenshot(L"settings-general"); clickOn(set, L"page:dock"); Sleep(400);
     std::wstring showId;
     for (auto& [i, r] : elements(set, L"show:")) showId = i;
     check(!showId.empty() && clickOn(set, showId.c_str()) && until([&] { return !dockId(L"notepad").empty(); }), L"a hidden app can be shown again from settings");
@@ -368,6 +371,24 @@ static void snapping(HWND n) {
     drag({ midX - px(76) / 2 - px(6), w.top + pad }, false);
     check(IsZoomed(n) != 0, L"the maximize target maximizes");
     ShowWindow(n, SW_RESTORE);
+    Sleep(600);
+
+    // A second monitor, with its own scale: across, snap there, and back.
+    struct Other { HMONITOR first, second; } mon{ MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), nullptr };
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM p) -> BOOL { auto& o = *reinterpret_cast<Other*>(p); if (m != o.first) o.second = m; return TRUE; }, reinterpret_cast<LPARAM>(&mon));
+    if (!mon.second) { say(L"NOTE", L"one monitor, so snapping across monitors was not tried"); return; }
+    for (HMONITOR m : { mon.second, mon.first }) {
+        MONITORINFO mi{ sizeof mi };
+        GetMonitorInfoW(m, &mi);
+        UINT d = 96, d2 = 96;
+        GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &d, &d2);
+        RECT a = mi.rcWork;
+        int g = MulDiv(8, d, 96), in = MulDiv(20, d, 96) + MulDiv(76, d, 96) / 2, mid = a.left + (a.right - a.left) / 2;
+        check(drag({ a.left + in, (a.top + a.bottom) / 2 }, false), L"snap targets follow to a monitor at " + std::to_wstring(d * 100 / 96) + L"%");
+        RECT half{ a.left + g, a.top + g, mid - (g - g / 2), a.bottom - g };
+        check(near_(frame(n), half, 2), L"left half there: wanted " + show(half) + L", got " + show(frame(n)));
+        screenshot(m == mon.second ? L"snapped-second-monitor" : L"snapped-back");
+    }
 }
 
 static void island() {
@@ -742,7 +763,8 @@ int wmain(int argc, wchar_t** argv) {
     CreateDirectoryW(g_out.c_str(), nullptr);
     g_data = g_out + L"\\data";
     CreateDirectoryW(g_data.c_str(), nullptr);
-    DeleteFileW((g_data + L"\\settings.json").c_str());
+    // Glass is what this tests, so it is on even where Windows' own transparency is off.
+    if (FILE* f = _wfopen((g_data + L"\\settings.json").c_str(), L"wb")) { fputs("{\"panels\":\"glass\"}", f); fclose(f); }
     SetEnvironmentVariableW(L"VITRINE_TRACE", L"1");
     SetEnvironmentVariableW(L"VITRINE_DATA", g_data.c_str());
     if (!measuring) g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");

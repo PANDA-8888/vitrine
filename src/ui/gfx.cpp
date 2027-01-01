@@ -27,7 +27,8 @@ void Theme::refresh() {
     const wchar_t* personalize = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
     std::string mode = Settings::get()["appearance"].string("auto");
     dark = mode == "dark" || (mode != "light" && regDword(personalize, L"SystemUsesLightTheme", 0) == 0);
-    reducedTransparency = regDword(personalize, L"EnableTransparency", 1) == 0 || Settings::get().flag("solid", false);
+    std::string panels = Settings::get()["panels"].string("auto"); // auto follows Windows; glass and solid are the user's own choice
+    reducedTransparency = panels == "solid" || (panels != "glass" && regDword(personalize, L"EnableTransparency", 1) == 0);
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
     reducedMotion = !animate || Settings::get().flag("reduceMotion", false);
@@ -180,7 +181,7 @@ static const std::map<std::string, const char*> kIcons = {
     { "pulse", "M3 12.5 L7.5 12.5 L10 6 L14 18.5 L16.5 12.5 L21 12.5" },
     { "battery", "R3 7.5 15.5 9 2.5 M21 10.5 L21 13.5" }, { "bolt", "!M13.2 3 L5.5 13.4 L11 13.4 L10.2 21 L18.5 10.2 L12.8 10.2 Z" },
     { "wifi", "M3.5 9.5 C8.5 5 15.5 5 20.5 9.5 M6.5 13 C9.8 10.1 14.2 10.1 17.5 13 M9.6 16.4 C11 15.2 13 15.2 14.4 16.4" },
-    { "ethernet", "R4 5 16 11 2 M9 20 L15 20 M12 16 L12 20" }, { "offline", "O12 12 8 M6.5 6.5 L17.5 17.5" },
+    { "ethernet", "R9.5 3.5 5 5 1.2 R3.5 15.5 5 5 1.2 R15.5 15.5 5 5 1.2 M12 8.5 L12 12 M6 15.5 L6 12 L18 12 L18 15.5" }, { "offline", "O12 12 8 M6.5 6.5 L17.5 17.5" },
     { "bluetooth", "M7 8 L17 16 L12 20 L12 4 L17 8 L7 16" },
     { "volume", "M4 9.5 L7.5 9.5 L12 5.5 L12 18.5 L7.5 14.5 L4 14.5 Z M15.5 9 C17 10.7 17 13.3 15.5 15 M18 6.5 C21 9.6 21 14.4 18 17.5" },
     { "mute", "M4 9.5 L7.5 9.5 L12 5.5 L12 18.5 L7.5 14.5 L4 14.5 Z M16 9.5 L21 14.5 M21 9.5 L16 14.5" },

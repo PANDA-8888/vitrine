@@ -91,8 +91,7 @@ void runArguments(const std::wstring& line) {
         else if (a == L"--import" && has) {
             if (Widgets::get().library().empty()) Widgets::get().reload();
             auto e = Widgets::get().import(next);
-            openSettings("widgets");
-            if (!e.empty()) MessageBoxW(nullptr, e.c_str(), L"The widget was not installed", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+            openSettings("widgets", e.empty() ? L"The widget was installed." : L"The widget was not installed. " + e, !e.empty());
         } else if (a == L"--place" && has) Widgets::get().place(narrow(next));
         else if (a == L"--quit") Shell::get().quit();
     }

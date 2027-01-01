@@ -122,7 +122,7 @@ struct SettingsWindow : Window {
         RectF row = p.takeTop(32, 14);
         float w = std::min(110.f, (row.w() - 6 * (options.size() - 1)) / options.size());
         for (auto& [id, name] : options) {
-            auto& c = ui.button("choice:" + id, row.takeLeft(w, 6), "", name, [this, set, id = id] { set(id); invalidate(); }, { .filled = current != id, .primary = current == id, .text = 12 });
+            auto& c = ui.button("choice:" + narrow(title) + ":" + id, row.takeLeft(w, 6), "", name, [this, set, id = id] { set(id); invalidate(); }, { .filled = current != id, .primary = current == id, .text = 12 });
             c.value = current == id ? L"Selected" : L"";
         }
     }
@@ -135,7 +135,8 @@ struct SettingsWindow : Window {
         ui.toggle("startup", p.takeTop(26), L"Start when I sign in", start, [this, start] { setStartsAtSignIn(!start); invalidate(); });
         ui.text(L"Runs alongside Explorer. You can turn it off here or in Task Manager.", p.takeTop(26, 8), theme().dim, { .size = 11.5f, .vertical = Align::Start });
         flag(ui, p, "hideTaskbar", L"Hide the Windows taskbar", L"The taskbar comes back when Vitrine closes, also after a crash.", true, [] { Shell::get().applySettings(); });
-        flag(ui, p, "solid", L"Reduce transparency", L"Uses solid panels. Vitrine also follows the Windows transparency setting.", false, [] { refreshTheme(); });
+        choice(ui, p, L"Panels", Settings::get()["panels"].string("auto"), { { "auto", L"Match Windows" }, { "glass", L"Glass" }, { "solid", L"Solid" } },
+               [](const std::string& v) { Settings::get().set("panels", v); refreshTheme(); });
         flag(ui, p, "reduceMotion", L"Reduce motion", L"Changes appear immediately. Vitrine also follows the Windows animation setting.", false, [] { refreshTheme(); });
         auto& sh = Shell::get();
         std::wstring keys = std::wstring(L"Keyboard: ") + (sh.startOnS ? L"Ctrl+Alt+S" : L"Ctrl+Alt+Space") + L" opens Start, Ctrl+Alt+I the island, Ctrl+Alt+D the dock, Ctrl+Alt+M the menu bar and Ctrl+Alt+F Files.";
@@ -207,7 +208,7 @@ struct SettingsWindow : Window {
         }, { .filled = true, .iconSize = 16 });
         for (auto& x : w.library()) {
             auto& m = x->package.manifest;
-            RectF card = p.takeTop(62, 8);
+            RectF card = p.takeTop(72, 8);
             ui.fillRound(card, 12, theme().fill);
             RectF in = card.inset(14, 9);
             auto id = m.id;
@@ -223,7 +224,7 @@ struct SettingsWindow : Window {
             add.name = L"Add " + name + L" to the desktop";
             in.r -= 126;
             ui.label(name, in.takeTop(20), { 13.5f, 600 });
-            ui.label(widen(m.description), in, { 11.5f }, theme().dim);
+            ui.label(widen(m.description), in, { .size = 11.5f, .wrap = true, .lines = 2, .vertical = Align::Start }, theme().dim);
         }
         if (w.library().empty()) note(ui, p, L"No widgets are installed.", 22);
         auto& placed = Settings::get()["widgets"].items();
@@ -296,7 +297,7 @@ void closeSettings() { g_settings.reset(); Apps::get().rescanSoon(); }
 
 } // namespace
 
-void openSettings(const std::string& page) {
+void openSettings(const std::string& page, const std::wstring& notice, bool bad) {
     if (page == "widgets" && Widgets::get().library().empty()) Widgets::get().reload();
     if (!g_settings) {
         POINT c;
@@ -311,6 +312,7 @@ void openSettings(const std::string& page) {
         DragAcceptFiles(g_settings->hwnd, TRUE);
     }
     g_settings->page = page;
+    if (!notice.empty()) g_settings->say(notice, bad);
     g_settings->show(true);
 }
 

@@ -17,7 +17,7 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 - **Snap targets.** Drag any window to see targets and an exact preview. Drop on a target to apply it. Drop anywhere else for an ordinary move.
 - **Files.** Tabs, favorites, breadcrumbs, previews, real file operations with progress and the Recycle Bin. Search uses the Windows index and scans folders that are not indexed.
 - **Widgets.** Place, resize, configure, import, export and share. [Make your own](docs/WIDGETS.md) with JSON and images. Widgets cannot run code.
-- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Everything works from the keyboard.
+- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Settings can also keep the panels always glass or always solid. Everything works from the keyboard.
 
 | Shortcut | Action |
 | --- | --- |
