@@ -225,6 +225,17 @@ void Dock::onPointer(float x, float y) {
 }
 void Dock::onLeave() { hoverItem(-1); }
 
+static std::wstring focusedId() {
+    com_ptr<IUIAutomation> uia;
+    com_ptr<IUIAutomationElement> e;
+    BSTR s = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), uia.put_void())) || FAILED(uia->GetFocusedElement(e.put())) || !e) return {};
+    e->get_CurrentAutomationId(&s);
+    std::wstring id = s ? s : L"";
+    SysFreeString(s);
+    return id;
+}
+
 void Dock::paint(Ui& ui) {
     auto& t = theme();
     auto& hub = Hub::get();
@@ -297,8 +308,14 @@ void Dock::paint(Ui& ui) {
             HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr), fg = GetForegroundWindow();
             wchar_t cls[64] = {};
             if (fg) GetClassNameW(fg, cls, 64);
-            if (++ticks == 2) keys({ VK_LWIN, 'B' });               // focus the notification area
-            if (ticks == 4 && fg == bar) keys({ VK_RETURN });       // open its hidden icons
+            // Win+B focuses the notification area, and Enter opens its hidden icons. A taskbar that has
+            // just appeared can put the focus on its Start button first, so that is checked.
+            static bool opened;
+            if (++ticks == 1) opened = false;
+            if (!opened && ticks >= 2 && ticks <= 9) {
+                if (fg != bar || focusedId() == L"StartButton") { if (ticks % 2 == 0) keys({ VK_LWIN, 'B' }); }
+                else { keys({ VK_RETURN }); opened = true; }
+            }
             if (ticks < 12 || fg == bar || !wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") || !wcscmp(cls, L"NotifyIconOverflowWindow")) return;
             step.stop();
             auto& s = Shell::get();
