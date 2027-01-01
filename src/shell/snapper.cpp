@@ -155,7 +155,7 @@ void Snapper::move() {
     if (i >= 0) {
         if (active_target_ < 0) g.setRect(local(pads_->targets[i].pad), false);
         g.setRect(local(pads_->targets[i].bounds), true, 1.f);
-        fadeTo(g.root, theme().reducedTransparency ? .6f : 1.f, 90); // what is underneath stays visible
+        fadeTo(g.root, theme().reducedTransparency || !theme().liveBackdrop ? .6f : 1.f, 90); // what is underneath stays visible
     } else fadeTo(g.root, 0, 110);
     active_target_ = pads_->active = i;
     pads_->invalidate();

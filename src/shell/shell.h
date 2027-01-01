@@ -169,7 +169,10 @@ public:
     bool fullscreen = false;
     void setFullscreen(bool on);
 private:
-    Timer wallpaper_;
+    Timer wallpaper_, look_;
+    std::wstring wallpaperKey_;
+    int looks_ = 0;
+    void lookAtWallpaper();
 };
 
 bool startsAtSignIn();

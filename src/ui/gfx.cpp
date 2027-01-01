@@ -28,7 +28,8 @@ void Theme::refresh() {
     std::string mode = Settings::get()["appearance"].string("auto");
     dark = mode == "dark" || (mode != "light" && regDword(personalize, L"SystemUsesLightTheme", 0) == 0);
     std::string panels = Settings::get()["panels"].string("auto"); // auto follows Windows; glass and solid are the user's own choice
-    reducedTransparency = panels == "solid" || (panels != "glass" && regDword(personalize, L"EnableTransparency", 1) == 0);
+    liveBackdrop = regDword(personalize, L"EnableTransparency", 1) != 0;
+    reducedTransparency = panels == "solid" || (panels != "glass" && !liveBackdrop);
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
     reducedMotion = !animate || Settings::get().flag("reduceMotion", false);
@@ -559,6 +560,29 @@ Pixels wallpaperRegion(const RECT& area) {
     if (pos == DWPOS_TILE) { for (int y = y0; y < area.bottom; y += dh_) for (int x = x0; x < area.right; x += dw_) blit(x, y); }
     else blit(x0, y0);
     return out;
+}
+
+std::wstring wallpaperKey(bool& slideshow) {
+    std::wstring key;
+    slideshow = false;
+    com_ptr<IDesktopWallpaper> dw;
+    if (FAILED(CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, __uuidof(IDesktopWallpaper), dw.put_void()))) return key;
+    DESKTOP_SLIDESHOW_STATE st{};
+    if (SUCCEEDED(dw->GetStatus(&st))) slideshow = (st & DSS_SLIDESHOW) != 0;
+    COLORREF bg = 0;
+    DESKTOP_WALLPAPER_POSITION pos = DWPOS_FILL;
+    dw->GetBackgroundColor(&bg);
+    dw->GetPosition(&pos);
+    key = format(L"%d %06X", static_cast<int>(pos), static_cast<unsigned>(bg));
+    UINT n = 0;
+    dw->GetMonitorDevicePathCount(&n);
+    for (UINT i = 0; i < n; ++i) {
+        PWSTR id = nullptr, wp = nullptr;
+        if (SUCCEEDED(dw->GetMonitorDevicePathAt(i, &id)) && SUCCEEDED(dw->GetWallpaper(id, &wp)) && wp) key += std::wstring(L"|") + wp;
+        CoTaskMemFree(id);
+        CoTaskMemFree(wp);
+    }
+    return key;
 }
 
 // ---- Effects ---------------------------------------------------------------------------

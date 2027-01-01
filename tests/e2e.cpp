@@ -404,6 +404,12 @@ static void island() {
     clickOn(is, L"tab:system");
     Sleep(2600);
     screenshot(L"island-system");
+    if (!element(is, L"close")) { // another program's window took the focus, which closes the island
+        say(L"NOTE", L"the island was closed by another window, opening it again");
+        clickOn(bar, L"island");
+        until([&] { return element(is, L"close") != nullptr; });
+        clickOn(is, L"tab:system"); Sleep(500);
+    }
     key({ VK_CONTROL, VK_TAB });
     check(until([&] { return element(is, L"tab:media") != nullptr; }), L"Ctrl+Tab changes module");
     key({ VK_ESCAPE });
@@ -470,7 +476,9 @@ static void panels() {
     HWND bar = vitrine(L"Vitrine Bar"), taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     clickOn(vitrine(L"Vitrine Dock"), L"tray");
     check(until([&] { return IsWindowVisible(taskbar) != 0; }), L"the tray button brings up Windows' notification icons");
-    Sleep(700); screenshot(L"tray"); key({ VK_ESCAPE });
+    check(until([] { HWND h = FindWindowW(L"TopLevelWindowForOverflowXamlIsland", nullptr); return h && IsWindowVisible(h); }, 4000), L"the hidden icons open");
+    Sleep(500); screenshot(L"tray");
+    key({ VK_ESCAPE });
     SetForegroundWindow(bar);
     check(until([&] { return !IsWindowVisible(taskbar); }, 20000), L"the Windows taskbar hides again afterwards");
     clickOn(bar, L"network");
@@ -669,11 +677,17 @@ static int measure() {
     double refresh = t.rateRefresh.uiDenominator ? static_cast<double>(t.rateRefresh.uiNumerator) / t.rateRefresh.uiDenominator : 0;
     line(L"Logical processors: %lu, screen %dx%d at %.0f Hz", si.dwNumberOfProcessors, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), refresh);
     mouse(0, GetSystemMetrics(SM_CXSCREEN) / 2, GetSystemMetrics(SM_CYSCREEN) / 2);
-    double cold = static_cast<double>(GetTickCount64());
-    CloseHandle(run(g_bin + L"\\Vitrine.exe", L""));
-    until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Island"); }, 20000);
-    if (!shown(L"Vitrine Dock")) { line(L"The shell did not start."); return 1; }
-    line(L"Start to visible dock: %.0f ms", GetTickCount64() - cold);
+    double starts[3]{};
+    for (int i = 0; i < 3; ++i) {
+        if (i) { tell(L"--quit"); until([] { return processes(L"Vitrine.exe").empty() && processes(L"VitrineGuard.exe").empty(); }, 15000); Sleep(2000); }
+        double from = static_cast<double>(GetTickCount64());
+        CloseHandle(run(g_bin + L"\\Vitrine.exe", L""));
+        until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Island"); }, 20000);
+        if (!shown(L"Vitrine Dock")) { line(L"The shell did not start."); return 1; }
+        starts[i] = GetTickCount64() - from;
+        Sleep(1500);
+    }
+    line(L"Start to visible dock, 3 times: %.0f, %.0f and %.0f ms", starts[0], starts[1], starts[2]);
     Sleep(15000);
     auto tree = [] { auto a = processes(L"Vitrine.exe"), b = processes(L"VitrineGuard.exe"); a.insert(a.end(), b.begin(), b.end()); return a; };
     auto ids = tree();

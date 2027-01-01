@@ -74,6 +74,10 @@ jobs:
           Get-Process | Where-Object MainWindowTitle | Format-Table Name, Id, MainWindowTitle
           Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, wsl -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name)"; Stop-Process $_ -Force }
           Start-Sleep 3
+      # One machine runs with Windows' transparency off, where glass shows the blurred wallpaper.
+      - if: matrix.os == 'windows-2025'
+        shell: pwsh
+        run: Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 0 -Type DWord
       - name: Install, drive with real apps, measure, uninstall
         shell: powershell # the one that every Windows 11 has; the release check uses PowerShell 7
         run: ./tests/run-e2e.ps1 -Setup (Get-Item dist/*-setup.exe) -Tools tools -Out results

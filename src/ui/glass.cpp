@@ -1,4 +1,5 @@
 #include "glass.h"
+#include <map>
 
 namespace vt {
 
@@ -28,6 +29,75 @@ void fadeTo(wuc::Visual v, float opacity, int duration) {
     v.StartAnimation(L"Opacity", a);
 }
 
+// ---- Still backdrop: the blurred wallpaper of one monitor, shared by all glass on it -----
+
+struct Still { Surface surface; RECT area{}; int version = 0; };
+static std::map<HMONITOR, std::unique_ptr<Still>> g_stills;
+
+static std::shared_ptr<lens::Image> blurredWallpaper(const RECT& area) {
+    constexpr int k = 8; // the blur hides the lower resolution
+    auto full = wallpaperRegion(area);
+    if (!full) return {};
+    lens::Image small;
+    small.w = std::max(1, full->w / k);
+    small.h = std::max(1, full->h / k);
+    small.px.resize(static_cast<size_t>(small.w) * small.h);
+    for (int y = 0; y < small.h; ++y) for (int x = 0; x < small.w; ++x) {
+        unsigned r = 0, g = 0, b = 0, n = 0;
+        for (int j = y * k; j < std::min(full->h, (y + 1) * k); j += 2) for (int i = x * k; i < std::min(full->w, (x + 1) * k); i += 2, ++n) {
+            uint32_t c = full->px[static_cast<size_t>(j) * full->w + i];
+            r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255;
+        }
+        n = std::max(n, 1u);
+        float fr = static_cast<float>(r) / n, fg = static_cast<float>(g) / n, fb = static_cast<float>(b) / n, l = .2126f * fr + .7152f * fg + .0722f * fb;
+        auto vivid = [&](float v) { return static_cast<uint32_t>(std::clamp(l + (v - l) * 1.6f, 0.f, 255.f)); };
+        small.px[static_cast<size_t>(y) * small.w + x] = 0xFF000000u | vivid(fr) << 16 | vivid(fg) << 8 | vivid(fb);
+    }
+    int radius = std::max(2, small.h / 60);
+    for (int pass = 0; pass < 3; ++pass) small = lens::soften(small, radius);
+    return std::make_shared<lens::Image>(std::move(small));
+}
+
+static void loadStill(HMONITOR m) {
+    auto& s = *g_stills.at(m);
+    int version = ++s.version;
+    background([m, version, area = s.area] {
+        auto im = blurredWallpaper(area);
+        post([m, version, im] {
+            auto it = g_stills.find(m);
+            if (!im || it == g_stills.end() || it->second->version != version) return;
+            auto& sf = it->second->surface;
+            sf.resize(im->w, im->h);
+            sf.draw(1, [&](Canvas& c) { c.image(im, RectF::xywh(0, 0, static_cast<float>(im->w), static_cast<float>(im->h))); });
+        });
+    });
+}
+
+static Still& stillFor(HMONITOR m) {
+    static bool once = [] { Gfx::get().redraw.add([] { Glass::refreshStill(); }); return true; }();
+    (void)once;
+    MONITORINFO mi{ sizeof mi };
+    GetMonitorInfoW(m, &mi);
+    auto& s = g_stills[m];
+    if (s && EqualRect(&s->area, &mi.rcMonitor)) return *s;
+    if (!s) { s = std::make_unique<Still>(); s->surface.create(); s->surface.brush.Stretch(wuc::CompositionStretch::Fill); }
+    s->area = mi.rcMonitor;
+    loadStill(m);
+    return *s;
+}
+
+void Glass::refreshStill() { for (auto& [m, s] : g_stills) loadStill(m); }
+
+void Glass::place() {
+    if (!hwnd_ || !still_ || solid_ || theme().liveBackdrop) return;
+    POINT o{};
+    ClientToScreen(hwnd_, &o);
+    auto& s = stillFor(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST));
+    shape.InsertVector2(L"Origin", { static_cast<float>(s.area.left - o.x), static_cast<float>(s.area.top - o.y) });
+    still_.Size({ static_cast<float>(s.area.right - s.area.left), static_cast<float>(s.area.bottom - s.area.top) });
+    if (still_.Brush() != s.surface.brush) still_.Brush(s.surface.brush);
+}
+
 void Glass::create(Kind kind, float radius, float scale) {
     auto& c = Gfx::get().compositor;
     kind_ = kind;
@@ -38,6 +108,7 @@ void Glass::create(Kind kind, float radius, float scale) {
     shape = c.CreatePropertySet();
     shape.InsertVector2(L"Size", { 0, 0 });
     shape.InsertVector2(L"Offset", { 0, 0 });
+    shape.InsertVector2(L"Origin", { 0, 0 });
     auto follow = [&](wuc::CompositionObject o, const wchar_t* prop, const wchar_t* expr) {
         auto e = c.CreateExpressionAnimation(expr);
         e.SetReferenceParameter(L"g", shape);
@@ -65,6 +136,9 @@ void Glass::create(Kind kind, float radius, float scale) {
         return s;
     };
     backdrop_ = layer();
+    still_ = c.CreateSpriteVisual();
+    content.Children().InsertAtTop(still_);
+    follow(still_, L"Offset", L"Vector3(g.Origin.X - g.Offset.X, g.Origin.Y - g.Offset.Y, 0)");
     if (kind == Kind::Clear) {
         lensSurface_.create();
         lens_ = lensSurface_.visual;
@@ -126,14 +200,17 @@ void Glass::applyTheme() {
     auto& t = theme();
     solid_ = t.reducedTransparency || t.highContrast;
     bool clear = kind_ == Kind::Clear;
-    backdrop_.Brush(solid_ ? nullptr : wuc::CompositionBrush(frostBrush(clear ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
+    bool live = t.liveBackdrop;
+    still_.IsVisible(!solid_ && !live);
+    backdrop_.Brush(solid_ || !live ? nullptr : wuc::CompositionBrush(frostBrush(clear ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
     float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .72f : .82f);
     if (clear && !solid_ && wallpaperLuma_ >= 0) {
         // Busy or opposing wallpapers get a stronger tint so that labels keep their contrast.
         float conflict = t.dark ? wallpaperLuma_ : 1 - wallpaperLuma_;
         a = std::clamp(.26f + conflict * .5f, .28f, .70f);
     }
-    if (clear && !solid_ && (covered_ || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
+    if (!clear && !solid_ && !live) a = t.dark ? .64f : .76f; // a soft still needs less tint than unknown content
+    if (clear && !solid_ && ((covered_ && live) || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
     tint_.Brush(c.CreateColorBrush(uiColor(alpha(solid_ ? t.surface : t.tint, a))));
     auto gradient = [&](Color from, Color mid, Color to) {
         auto g = c.CreateLinearGradientBrush();
@@ -155,8 +232,9 @@ void Glass::applyTheme() {
         innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .35f), rgb(0xFFFFFF, .05f), rgb(0x0B1220, .06f)) : nullptr);
     }
     shadow_.IsVisible(!t.highContrast);
-    if (lens_) fadeTo(lens_, usesLens() && !covered_ && wallpaperLuma_ >= 0 ? 1.f : 0.f);
+    if (lens_) fadeTo(lens_, usesLens() && !(covered_ && live) && wallpaperLuma_ >= 0 ? 1.f : 0.f);
     rebuildShadow();
+    place();
 }
 
 void Glass::rebuildShadow() {

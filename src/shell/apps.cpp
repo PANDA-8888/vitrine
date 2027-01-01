@@ -131,7 +131,7 @@ void Apps::icon(const std::wstring& key, HWND fallback, int size, std::function<
             p = pixelsFromIcon(reinterpret_cast<HICON>(ic), size);
         }
         post([done, p] { done(p); });
-    });
+    }, true); // internet shortcuts, such as Steam games, give their icon only to such a thread
 }
 
 bool Apps::launch(const std::wstring& key, HWND owner) {

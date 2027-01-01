@@ -1,5 +1,7 @@
 // The two glass materials. Clear glass refracts the wallpaper at its rim and is used on the
 // dock and island. Frosted glass blurs what is behind it and is used for menus and panels.
+// While Windows' own transparency is off, the system hides what is behind a window. Glass that the
+// user still wants then shows a blurred still of the wallpaper in its place.
 #pragma once
 #include "gfx.h"
 
@@ -13,6 +15,10 @@ public:
     void setRect(const RectF& px, bool animate, float damping = .82f);
     void setRadius(float px, bool animate);
     void applyTheme();
+    // Tells the glass where its window is, for the still backdrop.
+    void attach(HWND h) { hwnd_ = h; place(); }
+    void place();
+    static void refreshStill(); // the wallpaper changed
     // Refreshes the lens from the wallpaper. `screen` is the glass rectangle in screen pixels.
     void updateLens(const RECT& screen);
     // True while a window sits behind clear glass: the live backdrop replaces the lens.
@@ -24,10 +30,11 @@ public:
     float shadowMargin() const { return 28 * scale_; }
 private:
     void rebuildShadow();
+    HWND hwnd_ = nullptr;
     Kind kind_ = Kind::Frosted;
     float radius_ = 0, scale_ = 1;
     bool solid_ = false, covered_ = false;
-    wuc::SpriteVisual shadow_{ nullptr }, backdrop_{ nullptr }, lens_{ nullptr }, tint_{ nullptr };
+    wuc::SpriteVisual shadow_{ nullptr }, backdrop_{ nullptr }, still_{ nullptr }, lens_{ nullptr }, tint_{ nullptr };
     wuc::ShapeVisual rim_{ nullptr };
     wuc::CompositionRoundedRectangleGeometry clip_{ nullptr }, outer_{ nullptr }, inner_{ nullptr };
     wuc::CompositionSpriteShape outerStroke_{ nullptr }, innerStroke_{ nullptr };

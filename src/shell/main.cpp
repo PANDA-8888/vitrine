@@ -115,6 +115,9 @@ void Shell::start(bool asShell) {
 
     g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     applySettings();
+    bool slides = false;
+    wallpaperKey_ = wallpaperKey(slides);
+    lookAtWallpaper();
     Apps::get().start();
     bar.open();
     dock.open();
@@ -137,7 +140,25 @@ void Shell::setFullscreen(bool on) {
     Widgets::get().visibilityChanged();
 }
 
-void Shell::wallpaperChanged() { wallpaper_.start(500, [this] { dock.refreshLens(); island.refreshLens(); Gfx::get().trim(); }, false); }
+void Shell::wallpaperChanged() { wallpaper_.start(500, [this] { dock.refreshLens(); island.refreshLens(); Glass::refreshStill(); Gfx::get().trim(); }, false); }
+
+// Windows does not announce every picture of a slideshow, and right after the start it can still
+// name the previous one. A few early looks settle that. Later looks happen only with a slideshow.
+void Shell::lookAtWallpaper() {
+    static const UINT waits[] = { 2000, 5000, 10000 };
+    bool early = looks_ < 3;
+    look_.start(early ? waits[looks_] : 60000, [this, early] {
+        ++looks_;
+        background([this, early] {
+            bool slides = false;
+            auto key = wallpaperKey(slides);
+            post([this, key, slides, early] {
+                if (!key.empty() && key != wallpaperKey_) { wallpaperKey_ = key; wallpaperChanged(); }
+                if (slides || early) lookAtWallpaper();
+            });
+        });
+    }, false, early ? 0 : 10000);
+}
 
 void Shell::openFiles(const std::wstring& args) {
     AllowSetForegroundWindow(ASFW_ANY);
@@ -154,6 +175,7 @@ void Shell::quit(int code) {
     Widgets::get().stop();
     closeFlyout();
     if (g_taskbarHook) UnhookWinEvent(g_taskbarHook);
+    look_.stop();
     Apps::get().stop();
     Hub::get().shutdown();
     recover::restoreSession();

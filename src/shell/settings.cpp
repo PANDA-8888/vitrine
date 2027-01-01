@@ -137,6 +137,7 @@ struct SettingsWindow : Window {
         flag(ui, p, "hideTaskbar", L"Hide the Windows taskbar", L"The taskbar comes back when Vitrine closes, also after a crash.", true, [] { Shell::get().applySettings(); });
         choice(ui, p, L"Panels", Settings::get()["panels"].string("auto"), { { "auto", L"Match Windows" }, { "glass", L"Glass" }, { "solid", L"Solid" } },
                [](const std::string& v) { Settings::get().set("panels", v); refreshTheme(); });
+        if (!theme().liveBackdrop && !theme().highContrast) note(ui, p, L"Transparency effects are off in Windows, so glass shows your blurred wallpaper instead of the windows behind it.", 36);
         flag(ui, p, "reduceMotion", L"Reduce motion", L"Changes appear immediately. Vitrine also follows the Windows animation setting.", false, [] { refreshTheme(); });
         auto& sh = Shell::get();
         std::wstring keys = std::wstring(L"Keyboard: ") + (sh.startOnS ? L"Ctrl+Alt+S" : L"Ctrl+Alt+Space") + L" opens Start, Ctrl+Alt+I the island, Ctrl+Alt+D the dock, Ctrl+Alt+M the menu bar and Ctrl+Alt+F Files.";

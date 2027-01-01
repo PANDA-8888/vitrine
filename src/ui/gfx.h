@@ -39,6 +39,7 @@ winrt::Windows::UI::Color uiColor(Color c);
 // Appearance, derived from the Windows light/dark, accent, contrast and accessibility settings.
 struct Theme {
     bool dark = true, highContrast = false, reducedMotion = false, reducedTransparency = false;
+    bool liveBackdrop = true; // false while Windows' own transparency is off: the system then gives no picture of what is behind
     Color text, dim, accent, onAccent, good, warn, bad;
     Color fill, fillHover, fillPress, stroke, surface, surfaceAlt, tint, focus;
     void refresh();
@@ -135,6 +136,8 @@ Pixels shellImage(IShellItem* item, int size, SIIGBF flags = SIIGBF_RESIZETOFIT)
 
 // The part of the desktop wallpaper under `area` (virtual-screen pixels).
 Pixels wallpaperRegion(const RECT& area);
+// Changes when another picture, position or colour is shown. `slideshow` tells if that can happen by itself.
+std::wstring wallpaperKey(bool& slideshow);
 
 // Builds effect brushes for Windows.UI.Composition without a dependency on Win2D.
 wuc::CompositionEffectBrush frostBrush(float blur, float saturation);

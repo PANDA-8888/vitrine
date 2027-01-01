@@ -22,7 +22,7 @@ void initUiThread();
 void post(std::function<void()> fn);
 bool onUiThread();
 // Runs `fn` on a worker with COM initialised.
-void background(std::function<void()> fn);
+void background(std::function<void()> fn, bool sta = false); // sta: for shell extensions that need a single-threaded apartment
 
 // One timer helper so that quiet timers can share wakeups.
 class Timer {

@@ -508,7 +508,7 @@ public:
                 if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItem), i.put_void()))) image = shellImage(i.get(), size, static_cast<SIIGBF>(SIIGBF_RESIZETOFIT | (online ? 0 : SIIGBF_ICONONLY)));
             }
             post([path, text, image] { if (g_window && g_window->previewPath == path) { g_window->previewText = text; g_window->previewImage = image; g_window->invalidate(); } });
-        });
+        }, true);
     }
 
     Pixels icon(const Entry& e, int size) {
@@ -527,7 +527,7 @@ public:
             Pixels p;
             if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItem), i.put_void()))) p = shellImage(i.get(), size, static_cast<SIIGBF>(thumb && !offline ? SIIGBF_RESIZETOFIT : SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK));
             post([key, p] { if (g_window && p) { g_window->icons[key] = p; g_window->invalidate(); } });
-        });
+        }, true);
         return nullptr;
     }
 
@@ -1005,7 +1005,7 @@ public:
         case WM_XBUTTONUP: if (GET_XBUTTON_WPARAM(w) == XBUTTON1) goBack(); else goForward(); return TRUE;
         case WM_MBUTTONUP: { auto* c = at(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale); if (c && c->id.rfind("tab", 0) == 0) closeTab(std::stoul(c->id.substr(3))); else if (c && c->id.rfind("item:", 0) == 0) { Entry e; if (statEntry(widen(c->id.substr(5)), e) && e.folder()) newTab(e.path); } return 0; }
         case WM_DEVICECHANGE: loadPlaces(); return TRUE;
-        case WM_SETTINGCHANGE: if (l && !wcscmp(reinterpret_cast<const wchar_t*>(l), L"ImmersiveColorSet")) refreshTheme(); return {};
+        case WM_SETTINGCHANGE: if (w == SPI_SETDESKWALLPAPER) Glass::refreshStill(); if (l && !wcscmp(reinterpret_cast<const wchar_t*>(l), L"ImmersiveColorSet")) refreshTheme(); return {};
         case WM_ACTIVATE: return {};
         case WM_COPYDATA: {
             auto* d = reinterpret_cast<COPYDATASTRUCT*>(l);

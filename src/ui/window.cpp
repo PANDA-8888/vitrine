@@ -92,6 +92,7 @@ void Window::addGlass(Glass::Kind kind, float radius, const RectF& r) {
     glass->create(kind, radius * scale, scale);
     root.Children().InsertAtBottom(glass->root);
     glass->setRect({ r.l * scale, r.t * scale, r.r * scale, r.b * scale }, false);
+    glass->attach(hwnd);
 }
 
 void Window::attachContent(wuc::ContainerVisual parent) {
@@ -331,6 +332,7 @@ LRESULT CALLBACK Window::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
     HWND h = hwnd;
+    if (m == WM_WINDOWPOSCHANGED && glass) glass->place();
     if (auto r = onMessage(m, w, l)) return *r;
     if (!hwnd) return DefWindowProcW(h, m, w, l); // closed by its own handler
     const float x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;

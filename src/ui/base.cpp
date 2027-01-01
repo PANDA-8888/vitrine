@@ -170,13 +170,14 @@ void post(std::function<void()> fn) {
     if (wake) PostMessageW(g_sink, WM_APP, 0, 0);
 }
 
-void background(std::function<void()> fn) {
-    auto* boxed = new std::function<void()>(std::move(fn));
+void background(std::function<void()> fn, bool sta) {
+    struct Job { std::function<void()> fn; bool sta; };
+    auto* boxed = new Job{ std::move(fn), sta };
     auto run = [](PTP_CALLBACK_INSTANCE inst, void* p) {
         CallbackMayRunLong(inst);
-        std::unique_ptr<std::function<void()>> f(static_cast<std::function<void()>*>(p));
-        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
-        try { (*f)(); }
+        std::unique_ptr<Job> f(static_cast<Job*>(p));
+        HRESULT hr = CoInitializeEx(nullptr, (f->sta ? COINIT_APARTMENTTHREADED : COINIT_MULTITHREADED) | COINIT_DISABLE_OLE1DDE);
+        try { f->fn(); }
         catch (const winrt::hresult_error& e) { log(L"background task failed: %08X %s", static_cast<unsigned>(e.code()), e.message().c_str()); }
         catch (const std::exception& e) { log(L"background task failed: %S", e.what()); }
         f.reset();
