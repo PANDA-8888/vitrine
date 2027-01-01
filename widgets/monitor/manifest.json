@@ -1,0 +1,6 @@
+{
+  "format": 1, "id": "vitrine.monitor", "name": "Monitor", "version": "1.0.0", "author": "Vitrine contributors",
+  "description": "Processor, memory and disk use at a glance.",
+  "size": { "width": 280, "height": 220, "minWidth": 220, "minHeight": 200, "maxWidth": 520, "maxHeight": 420 },
+  "data": ["system"], "layout": "layout.json"
+}

@@ -1,0 +1,215 @@
+#include "glass.h"
+
+namespace vt {
+
+using namespace std::chrono;
+
+bool motion() { return !theme().reducedMotion; }
+int ms(int v) { return motion() ? v : 0; }
+
+template <class Anim, class V>
+static void spring(wuc::CompositionObject& target, const wchar_t* property, V to, Anim a, float periodMs, float damping) {
+    a.FinalValue(to);
+    a.Period(milliseconds(static_cast<int>(periodMs)));
+    a.DampingRatio(damping);
+    a.StopBehavior(wuc::AnimationStopBehavior::LeaveCurrentValue);
+    target.StartAnimation(property, a);
+}
+
+void springTo(wuc::CompositionObject t, const wchar_t* p, Num2 to, float period, float damping) { spring(t, p, to, Gfx::get().compositor.CreateSpringVector2Animation(), period, damping); }
+void springTo(wuc::CompositionObject t, const wchar_t* p, Num3 to, float period, float damping) { spring(t, p, to, Gfx::get().compositor.CreateSpringVector3Animation(), period, damping); }
+
+void fadeTo(wuc::Visual v, float opacity, int duration) {
+    if (!motion() || duration <= 0) { v.StopAnimation(L"Opacity"); v.Opacity(opacity); return; }
+    auto a = Gfx::get().compositor.CreateScalarKeyFrameAnimation();
+    a.InsertExpressionKeyFrame(0, L"this.StartingValue");
+    a.InsertKeyFrame(1, opacity);
+    a.Duration(milliseconds(duration));
+    v.StartAnimation(L"Opacity", a);
+}
+
+void Glass::create(Kind kind, float radius, float scale) {
+    auto& c = Gfx::get().compositor;
+    kind_ = kind;
+    radius_ = radius;
+    scale_ = scale;
+    root = c.CreateContainerVisual();
+    root.RelativeSizeAdjustment({ 1, 1 });
+    shape = c.CreatePropertySet();
+    shape.InsertVector2(L"Size", { 0, 0 });
+    shape.InsertVector2(L"Offset", { 0, 0 });
+    auto follow = [&](wuc::CompositionObject o, const wchar_t* prop, const wchar_t* expr) {
+        auto e = c.CreateExpressionAnimation(expr);
+        e.SetReferenceParameter(L"g", shape);
+        o.StartAnimation(prop, e);
+    };
+    shadow_ = c.CreateSpriteVisual();
+    root.Children().InsertAtTop(shadow_);
+    auto m = format(L"%d", static_cast<int>(shadowMargin()));
+    follow(shadow_, L"Size", (L"g.Size + Vector2(" + m + L"*2," + m + L"*2)").c_str());
+    follow(shadow_, L"Offset", (L"Vector3(g.Offset.X-" + m + L", g.Offset.Y-" + m + L", 0)").c_str());
+
+    content = c.CreateContainerVisual();
+    root.Children().InsertAtTop(content);
+    follow(content, L"Size", L"g.Size");
+    follow(content, L"Offset", L"Vector3(g.Offset.X, g.Offset.Y, 0)");
+    clip_ = c.CreateRoundedRectangleGeometry();
+    clip_.CornerRadius({ radius, radius });
+    follow(clip_, L"Size", L"g.Size");
+    content.Clip(c.CreateGeometricClip(clip_));
+
+    auto layer = [&] {
+        auto s = c.CreateSpriteVisual();
+        s.RelativeSizeAdjustment({ 1, 1 });
+        content.Children().InsertAtTop(s);
+        return s;
+    };
+    backdrop_ = layer();
+    if (kind == Kind::Clear) {
+        lensSurface_.create();
+        lens_ = lensSurface_.visual;
+        lensSurface_.brush.Stretch(wuc::CompositionStretch::Fill);
+        content.Children().InsertAtTop(lens_);
+        lens_.RelativeSizeAdjustment({ 1, 1 });
+        lens_.Opacity(0);
+    }
+    tint_ = layer();
+
+    rim_ = c.CreateShapeVisual();
+    root.Children().InsertAtTop(rim_);
+    follow(rim_, L"Size", L"g.Size");
+    follow(rim_, L"Offset", L"Vector3(g.Offset.X, g.Offset.Y, 0)");
+    auto stroke = [&](wuc::CompositionRoundedRectangleGeometry& geo, float width, float inset) {
+        geo = c.CreateRoundedRectangleGeometry();
+        geo.Offset({ inset, inset });
+        geo.CornerRadius({ radius - inset, radius - inset });
+        auto n = format(L"%.3f", inset * 2);
+        follow(geo, L"Size", (L"Max(g.Size - Vector2(" + n + L"," + n + L"), Vector2(0,0))").c_str());
+        auto s = c.CreateSpriteShape(geo);
+        s.StrokeThickness(width);
+        rim_.Shapes().Append(s);
+        return s;
+    };
+    innerStroke_ = stroke(inner_, 3 * scale, 2 * scale);
+    outerStroke_ = stroke(outer_, scale, scale / 2);
+    applyTheme();
+}
+
+void Glass::setRect(const RectF& r, bool animate, float damping) {
+    Num2 size{ r.w(), r.h() }, at{ r.l, r.t };
+    if (animate && motion()) {
+        springTo(shape, L"Size", size, 62, damping);
+        springTo(shape, L"Offset", at, 62, damping);
+    } else {
+        shape.StopAnimation(L"Size");
+        shape.StopAnimation(L"Offset");
+        shape.InsertVector2(L"Size", size);
+        shape.InsertVector2(L"Offset", at);
+    }
+}
+
+void Glass::setRadius(float px, bool animate) {
+    radius_ = px;
+    auto set = [&](wuc::CompositionRoundedRectangleGeometry& g, float r) {
+        if (animate && motion()) springTo(g, L"CornerRadius", Num2{ r, r });
+        else { g.StopAnimation(L"CornerRadius"); g.CornerRadius({ r, r }); }
+    };
+    set(clip_, px);
+    set(outer_, px - scale_ / 2);
+    set(inner_, px - 2 * scale_);
+}
+
+void Glass::applyTheme() {
+    auto& c = Gfx::get().compositor;
+    auto& t = theme();
+    solid_ = t.reducedTransparency || t.highContrast;
+    bool clear = kind_ == Kind::Clear;
+    backdrop_.Brush(solid_ ? nullptr : wuc::CompositionBrush(frostBrush(clear ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
+    float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .70f : .74f);
+    if (clear && !solid_ && wallpaperLuma_ >= 0) {
+        // Busy or opposing wallpapers get a stronger tint so that labels keep their contrast.
+        float conflict = t.dark ? wallpaperLuma_ : 1 - wallpaperLuma_;
+        a = std::clamp(.26f + conflict * .5f, .28f, .70f);
+    }
+    tint_.Brush(c.CreateColorBrush(uiColor(alpha(solid_ ? t.surface : t.tint, a))));
+    auto gradient = [&](Color from, Color mid, Color to) {
+        auto g = c.CreateLinearGradientBrush();
+        g.StartPoint({ .1f, 0 });
+        g.EndPoint({ .9f, 1 });
+        g.ColorStops().Append(c.CreateColorGradientStop(0, uiColor(from)));
+        g.ColorStops().Append(c.CreateColorGradientStop(.45f, uiColor(mid)));
+        g.ColorStops().Append(c.CreateColorGradientStop(1, uiColor(to)));
+        return g;
+    };
+    if (solid_) {
+        outerStroke_.StrokeBrush(c.CreateColorBrush(uiColor(t.stroke)));
+        innerStroke_.StrokeBrush(nullptr);
+    } else if (t.dark) {
+        outerStroke_.StrokeBrush(gradient(rgb(0xFFFFFF, clear ? .58f : .30f), rgb(0xFFFFFF, .10f), rgb(0xFFFFFF, clear ? .34f : .16f)));
+        innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .13f), rgb(0xFFFFFF, 0), rgb(0xFFFFFF, .07f)) : nullptr);
+    } else {
+        outerStroke_.StrokeBrush(gradient(rgb(0xFFFFFF, .95f), rgb(0xFFFFFF, .40f), rgb(0xFFFFFF, .75f)));
+        innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .35f), rgb(0xFFFFFF, .05f), rgb(0x0B1220, .06f)) : nullptr);
+    }
+    shadow_.IsVisible(!t.highContrast);
+    if (lens_) fadeTo(lens_, usesLens() && !covered_ && wallpaperLuma_ >= 0 ? 1.f : 0.f);
+    rebuildShadow();
+}
+
+void Glass::rebuildShadow() {
+    // A nine-grid of soft shadow that is empty inside the shape, so it never muddies the glass.
+    int m = static_cast<int>(shadowMargin()), core = static_cast<int>(std::ceil(std::max(radius_, 8 * scale_))) + 1, n = 2 * (m + core) + 2;
+    auto im = std::make_shared<lens::Image>();
+    im->w = im->h = n;
+    im->px.resize(static_cast<size_t>(n) * n);
+    float strength = theme().dark ? .42f : .22f, sigma = 11 * scale_, drop = 5 * scale_, body = static_cast<float>(n - 2 * m);
+    for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
+        float nx, ny;
+        float in = lens::roundedDistance(x + .5f - m, y + .5f - m, body, body, radius_, nx, ny);
+        float d = -lens::roundedDistance(x + .5f - m, y + .5f - m - drop, body, body, radius_, nx, ny);
+        float a = strength * (d <= 0 ? 1 : std::exp(-d * d / (2 * sigma * sigma))) * std::clamp(.5f - in, 0.f, 1.f);
+        float edge = static_cast<float>(std::min({ x, y, n - 1 - x, n - 1 - y })) / (4 * scale_);
+        im->px[static_cast<size_t>(y) * n + x] = static_cast<uint32_t>(a * std::min(edge, 1.f) * 255 + .5f) << 24;
+    }
+    if (!shadowSurface_.visual) shadowSurface_.create();
+    shadowSurface_.brush.Stretch(wuc::CompositionStretch::Fill);
+    shadowSurface_.resize(n, n);
+    shadowSurface_.draw(1, [&](Canvas& c) { c.image(im, RectF::xywh(0, 0, static_cast<float>(n), static_cast<float>(n))); });
+    auto grid = Gfx::get().compositor.CreateNineGridBrush();
+    grid.Source(shadowSurface_.brush);
+    grid.SetInsets(static_cast<float>(m + core));
+    shadow_.Brush(grid);
+}
+
+void Glass::updateLens(const RECT& screen) {
+    if (!usesLens()) return;
+    lens::Params p;
+    p.radius = radius_;
+    p.bezel = 17 * scale_;
+    p.depth = 24 * scale_;
+    p.soften = static_cast<int>(scale_ + .5f);
+    int pad = static_cast<int>(40 * scale_), w = screen.right - screen.left, h = screen.bottom - screen.top;
+    if (w <= 0 || h <= 0) return;
+    auto src = wallpaperRegion({ screen.left - pad, screen.top - pad, screen.right + pad, screen.bottom + pad });
+    if (!src) return;
+    double sum = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < src->px.size(); i += 37, ++n) {
+        uint32_t c = src->px[i];
+        sum += (.2126 * (c >> 16 & 255) + .7152 * (c >> 8 & 255) + .0722 * (c & 255)) / 255;
+    }
+    wallpaperLuma_ = static_cast<float>(sum / std::max<size_t>(n, 1));
+    auto out = std::make_shared<lens::Image>(lens::refract(*src, w, h, pad, p));
+    lensSurface_.resize(w, h);
+    lens_.Size({ 0, 0 }); // sized by RelativeSizeAdjustment
+    lensSurface_.draw(1, [&](Canvas& c) { c.image(out, RectF::xywh(0, 0, static_cast<float>(w), static_cast<float>(h))); });
+    applyTheme();
+}
+
+void Glass::setCovered(bool covered) {
+    if (covered == covered_) return;
+    covered_ = covered;
+    if (lens_) fadeTo(lens_, usesLens() && !covered ? 1.f : 0.f, ms(220));
+}
+
+} // namespace vt

@@ -1,0 +1,11 @@
+{
+  "type": "column", "padding": 16, "gap": 8,
+  "children": [
+    { "type": "row", "gap": 8, "children": [ { "type": "icon", "icon": "cpu", "size": 17, "color": "dim" }, { "type": "text", "text": "Processor", "size": 13, "grow": 1 }, { "type": "text", "text": "{system.cpu|percent}", "size": 13, "weight": 650 } ] },
+    { "type": "graph", "value": "{system.cpu}", "grow": 1 },
+    { "type": "row", "gap": 8, "children": [ { "type": "icon", "icon": "memory", "size": 17, "color": "dim" }, { "type": "text", "text": "{system.memoryUsed|bytes} of {system.memoryTotal|bytes}", "size": 13, "grow": 1 }, { "type": "text", "text": "{system.memory|percent}", "size": 13, "weight": 650 } ] },
+    { "type": "progress", "value": "{system.memory}", "color": "good" },
+    { "type": "row", "gap": 8, "children": [ { "type": "icon", "icon": "drive", "size": 17, "color": "dim" }, { "type": "text", "text": "{system.diskFree|bytes} free", "size": 13, "grow": 1 }, { "type": "text", "text": "{system.disk|percent}", "size": 13, "weight": 650 } ] },
+    { "type": "progress", "value": "{system.disk}" }
+  ]
+}

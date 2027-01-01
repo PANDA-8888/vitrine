@@ -1,0 +1,157 @@
+// A composition-backed window with immediate-mode controls. Controls register themselves while
+// painting, and that one list drives mouse, keyboard, focus and UI Automation.
+#pragma once
+#include "glass.h"
+
+namespace vt {
+
+enum class Role { Button, MenuItem, Toggle, Slider, Text, Edit, ListItem, Tab, Group };
+
+struct Control {
+    std::string id;
+    RectF r;
+    Role role = Role::Button;
+    std::wstring name;            // what a screen reader says
+    std::wstring value;
+    bool focusable = true, enabled = true, on = false, selected = false;
+    float number = 0, min = 0, max = 1, step = .05f;
+    std::function<void()> click;
+    std::function<void()> doubleClick;
+    std::function<void(POINT)> context;              // screen position
+    std::function<void(float)> change;               // sliders
+    std::function<void(float x, float y, int phase)> drag; // 0 start, 1 move, 2 drop, 3 cancel
+    std::wstring tip;
+};
+
+struct EditState {
+    std::wstring text;
+    int caret = 0, anchor = 0;
+    float scroll = 0;
+    void set(std::wstring s) { text = std::move(s); caret = anchor = static_cast<int>(text.size()); }
+    void selectAll() { anchor = 0; caret = static_cast<int>(text.size()); }
+};
+
+class Window;
+
+struct ButtonStyle { float radius = 9; bool filled = false, quiet = true, primary = false; Align align = Align::Center; float iconSize = 18, text = 13; };
+
+// Passed to paint(). Draws and registers controls.
+class Ui : public Canvas {
+public:
+    Ui(Canvas& c, Window& w) : Canvas(c), win(w) {}
+    Window& win;
+    bool hot(const std::string& id) const;
+    bool pressed(const std::string& id) const;
+    bool focused(const std::string& id) const;
+    Control& add(Control c);
+    void label(std::wstring_view s, const RectF& r, const TextStyle& st = {}, std::optional<Color> c = {});
+
+    Control& button(const std::string& id, const RectF& r, const std::string& icon, const std::wstring& text, std::function<void()> click, const ButtonStyle& s = {});
+    Control& toggle(const std::string& id, const RectF& r, const std::wstring& name, bool on, std::function<void()> click);
+    Control& slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change);
+    Control& edit(const std::string& id, const RectF& r, const std::wstring& name, EditState& state, const std::wstring& hint, std::function<void()> changed, const std::string& icon = {});
+    void progress(const RectF& r, float v, Color c);
+    void divider(const RectF& r);
+    void focusRing(const RectF& r, float radius);
+};
+
+struct WindowOptions {
+    std::wstring title;
+    DWORD style = WS_POPUP, exStyle = WS_EX_TOOLWINDOW;
+    bool topmost = false, noActivate = false, clickThrough = false;
+    HWND owner = nullptr;
+};
+
+class Window {
+public:
+    Window() = default;
+    virtual ~Window();
+    Window(const Window&) = delete;
+
+    void create(const WindowOptions& o, const RECT& screenPx);
+    void destroy();
+    HWND hwnd = nullptr;
+    float scale = 1;
+    wuc::ContainerVisual root{ nullptr };
+    Surface content;                                  // painted by paint()
+
+    void addGlass(Glass::Kind kind, float radiusDip, const RectF& dip); // behind the content
+    std::unique_ptr<Glass> glass;
+    void attachContent(wuc::ContainerVisual parent);  // moves content into another visual
+
+    virtual void paint(Ui&) {}
+    virtual bool onKey(int vk, bool ctrl, bool shift, bool alt) { return false; }
+    virtual void onWheel(float notches, float x, float y) {}
+    virtual void onBackground(float x, float y, bool right) {} // press outside every control
+    virtual void onPointer(float x, float y) {}
+    virtual void onLeave() {}
+    virtual void onDeactivate() {}
+    virtual void onSize() {}
+    virtual void onDpi() {}
+    virtual void onThemeChanged() {}
+    virtual void onDrop(const std::vector<std::wstring>& files) {}
+    virtual std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) { return {}; }
+
+    void invalidate();
+    void paintNow();
+    void show(bool activate);
+    void hide();
+    bool visible() const { return hwnd && IsWindowVisible(hwnd); }
+    RectF client() const;                             // dip
+    POINT toScreen(float x, float y) const;
+    RECT toScreen(const RectF& r) const;
+    int px(float dip) const { return static_cast<int>(std::lround(dip * scale)); }
+
+    void setFocus(const std::string& id, bool showRing = true);
+    const Control* find(const std::string& id) const;
+    const Control* at(float x, float y) const;
+    const std::vector<Control>& controls() const { return controls_; }
+    bool activate(const std::string& id);             // as if clicked
+    std::string hover, press, focus;
+    bool ring = false;                                // keyboard focus is showing
+    EditState* editing = nullptr;
+    std::function<void()> editChanged;
+    void editNotify();
+    void tooltip(const Control* c);
+
+private:
+    friend class Ui;
+    static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
+    LRESULT handle(UINT m, WPARAM w, LPARAM l);
+    bool defaultKey(int vk, bool ctrl, bool shift);
+    bool editKey(int vk, bool ctrl, bool shift);
+    void moveFocus(int dx, int dy);
+    void cycleFocus(bool back);
+    int editHit(float x) const;
+    wuc::Desktop::DesktopWindowTarget target_{ nullptr };
+    std::vector<Control> controls_;
+    bool dirty_ = false, tracking_ = false, dragging_ = false, clickThrough_ = false;
+    float downX_ = 0, downY_ = 0;
+    RectF editRect_;
+    winrt::event_token redraw_{};
+    winrt::com_ptr<IRawElementProviderSimple> provider_;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
+
+// Small frosted label that appears after a pause over a control with a tip.
+void hideTooltip();
+
+struct MenuItem {
+    std::wstring text;
+    std::string icon;
+    std::function<void()> click;
+    bool enabled = true, checked = false;
+    std::wstring shortcut;
+    static MenuItem separator() { return {}; }
+    bool isSeparator() const { return text.empty(); }
+};
+// Opens a frosted menu. `above` grows upwards from the point, as the dock needs.
+void showMenu(std::vector<MenuItem> items, POINT screen, bool above, HWND owner, bool keyboard = false);
+bool menuOpen();
+
+// Re-reads Windows settings and updates every window.
+void refreshTheme();
+RECT monitorRect(HMONITOR m, bool work);
+float monitorScale(HMONITOR m);
+
+} // namespace vt

@@ -1,0 +1,30 @@
+{
+  "type": "column", "padding": 16, "gap": 10,
+  "children": [
+    { "type": "row", "gap": 12, "children": [
+      { "type": "image", "text": "assets/badge.png", "width": 40, "height": 40 },
+      { "type": "column", "gap": 0, "grow": 1, "children": [
+        { "type": "text", "text": "{settings.greeting}", "size": 17, "weight": 650 },
+        { "type": "text", "text": "{clock.weekday}, {clock.month} {clock.day}", "size": 12, "color": "dim" }
+      ] },
+      { "type": "text", "text": "{clock.time}", "size": 17, "weight": 600 }
+    ] },
+    { "type": "progress", "value": "{clock.dayProgress}" },
+    { "type": "text", "text": "{clock.dayProgress|percent} of today has passed", "size": 11, "color": "dim" },
+    { "type": "divider" },
+    { "type": "row", "gap": 8, "when": "settings.show-graph", "children": [
+      { "type": "icon", "icon": "cpu", "size": 18, "color": "dim" },
+      { "type": "graph", "value": "{system.cpu}", "height": 36 },
+      { "type": "text", "text": "{system.cpu|percent}", "size": 13, "weight": 600, "width": 40, "align": "end" }
+    ] },
+    { "type": "spacer", "grow": 1 },
+    { "type": "row", "gap": 8, "children": [
+      { "type": "button", "icon": "timer", "text": "5 min", "action": "timer.start:300", "when": "!timer.active" },
+      { "type": "button", "icon": "pause", "text": "{timer.remaining|duration}", "action": "timer.toggle", "when": "timer.running" },
+      { "type": "button", "icon": "restart", "action": "timer.reset", "when": "timer.active" },
+      { "type": "spacer", "grow": 1 },
+      { "type": "icon", "icon": "battery", "size": 18, "when": "battery.present" },
+      { "type": "text", "text": "{battery.level|percent}", "size": 12, "when": "battery.present" }
+    ] }
+  ]
+}

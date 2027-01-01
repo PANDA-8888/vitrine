@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "id": "vitrine.example",
+  "name": "Example",
+  "version": "1.0.0",
+  "author": "Vitrine contributors",
+  "description": "Shows every building block. Copy it to start your own widget.",
+  "size": { "width": 300, "height": 250, "minWidth": 260, "minHeight": 230, "maxWidth": 460, "maxHeight": 420 },
+  "island": true,
+  "data": ["clock", "system", "battery", "timer"],
+  "settings": [
+    { "id": "greeting", "title": "Greeting", "type": "text", "default": "Hello" },
+    { "id": "show-graph", "title": "Show the processor graph", "type": "toggle", "default": true }
+  ],
+  "layout": "layout.json",
+  "compact": "compact.json"
+}

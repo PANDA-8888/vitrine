@@ -1,0 +1,13 @@
+{
+  "type": "column", "padding": 18, "gap": 0, "justify": "center",
+  "children": [
+    { "type": "text", "text": "{clock.time}", "size": 50, "weight": 650 },
+    { "type": "text", "text": "{clock.weekday}, {clock.month} {clock.day}", "size": 16, "weight": 500 },
+    { "type": "text", "text": "{settings.note}", "size": 13, "color": "accent", "when": "settings.note" },
+    { "type": "row", "gap": 6, "when": "settings.status", "children": [
+      { "type": "text", "text": "{network.name}", "size": 12, "color": "dim", "when": "network.connected" },
+      { "type": "text", "text": "Not connected", "size": 12, "color": "warn", "when": "!network.connected" },
+      { "type": "text", "text": "· {battery.level|percent}", "size": 12, "color": "dim", "when": "battery.present" }
+    ] }
+  ]
+}

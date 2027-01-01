@@ -1,0 +1,11 @@
+{
+  "format": 1, "id": "vitrine.glance", "name": "Glance", "version": "1.0.0", "author": "Vitrine contributors",
+  "description": "A large clock with today's date.",
+  "size": { "width": 300, "height": 150, "minWidth": 220, "minHeight": 120, "maxWidth": 560, "maxHeight": 280 },
+  "data": ["clock", "battery", "network"],
+  "settings": [
+    { "id": "note", "title": "Note", "type": "text", "default": "" },
+    { "id": "status", "title": "Show network and battery", "type": "toggle", "default": true }
+  ],
+  "layout": "layout.json"
+}

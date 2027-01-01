@@ -1,0 +1,13 @@
+{
+  "type": "column", "padding": 16, "gap": 12, "align": "center",
+  "children": [
+    { "type": "text", "text": "{settings.goal}", "size": 14, "weight": 600, "align": "center" },
+    { "type": "ring", "value": "{timer.progress}", "text": "{timer.remaining|duration}", "size": 19, "width": 100, "height": 100 },
+    { "type": "row", "gap": 8, "justify": "center", "children": [
+      { "type": "button", "text": "25 min", "action": "timer.start:1500", "when": "!timer.active" },
+      { "type": "button", "text": "Break", "action": "timer.start:300", "when": "!timer.active" },
+      { "type": "button", "icon": "pause", "action": "timer.toggle", "when": "timer.running" },
+      { "type": "button", "icon": "restart", "text": "Reset", "action": "timer.reset", "when": "timer.active" }
+    ] }
+  ]
+}

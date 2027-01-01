@@ -1,0 +1,8 @@
+{
+  "type": "row", "gap": 8, "align": "center", "justify": "center",
+  "children": [
+    { "type": "icon", "icon": "cpu", "size": 15, "color": "dim" },
+    { "type": "text", "text": "{system.cpu|percent}", "size": 12, "weight": 600 },
+    { "type": "text", "text": "{clock.time}", "size": 12, "color": "dim" }
+  ]
+}

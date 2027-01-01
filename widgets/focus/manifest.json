@@ -1,0 +1,8 @@
+{
+  "format": 1, "id": "vitrine.focus", "name": "Focus", "version": "1.0.0", "author": "Vitrine contributors",
+  "description": "A focus timer with one-click work and break sessions.",
+  "size": { "width": 250, "height": 210, "minWidth": 220, "minHeight": 190, "maxWidth": 420, "maxHeight": 360 },
+  "island": true, "data": ["timer"],
+  "settings": [ { "id": "goal", "title": "What are you working on?", "type": "text", "default": "Deep work" } ],
+  "layout": "layout.json", "compact": "compact.json"
+}

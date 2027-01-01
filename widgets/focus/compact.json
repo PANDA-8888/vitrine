@@ -1,0 +1,3 @@
+{ "type": "row", "gap": 8, "align": "center", "justify": "center", "children": [
+  { "type": "icon", "icon": "timer", "size": 16, "color": "accent" },
+  { "type": "text", "text": "{timer.remaining|duration}", "size": 12, "weight": 650 } ] }
