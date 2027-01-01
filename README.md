@@ -21,7 +21,7 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+Alt+Space | Start |
+| Ctrl+Alt+Space | Start (Ctrl+Alt+S if another app already uses it) |
 | Ctrl+Alt+I | Island |
 | Ctrl+Alt+D | Dock |
 | Ctrl+Alt+M | Bar menus |

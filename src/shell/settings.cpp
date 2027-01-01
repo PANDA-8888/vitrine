@@ -137,7 +137,10 @@ struct SettingsWindow : Window {
         flag(ui, p, "hideTaskbar", L"Hide the Windows taskbar", L"The taskbar comes back when Vitrine closes, also after a crash.", true, [] { Shell::get().applySettings(); });
         flag(ui, p, "solid", L"Reduce transparency", L"Uses solid panels. Vitrine also follows the Windows transparency setting.", false, [] { refreshTheme(); });
         flag(ui, p, "reduceMotion", L"Reduce motion", L"Changes appear immediately. Vitrine also follows the Windows animation setting.", false, [] { refreshTheme(); });
-        note(ui, p, L"Keyboard: Ctrl+Alt+Space opens Start, Ctrl+Alt+I the island, Ctrl+Alt+D the dock, Ctrl+Alt+M the menu bar and Ctrl+Alt+F Files.", 36);
+        auto& sh = Shell::get();
+        std::wstring keys = std::wstring(L"Keyboard: ") + (sh.startOnS ? L"Ctrl+Alt+S" : L"Ctrl+Alt+Space") + L" opens Start, Ctrl+Alt+I the island, Ctrl+Alt+D the dock, Ctrl+Alt+M the menu bar and Ctrl+Alt+F Files.";
+        if (!sh.takenKeys.empty()) keys += L" Another app already uses the shortcut for: " + sh.takenKeys + L".";
+        note(ui, p, keys, sh.takenKeys.empty() ? 36.f : 52.f);
     }
     void dock(Ui& ui, RectF& p) {
         note(ui, p, L"Drag icons to reorder them. Right-click an icon to keep it in the dock or hide it. With the keyboard, use Alt+Shift+Left or Right.", 36);

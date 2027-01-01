@@ -107,7 +107,12 @@ void Shell::start(bool asShell) {
     g_listener->create({ .title = L"VitrineListener" }, { 0, 0, 1, 1 });
     for (UINT m : { g_quit, g_taskbarCreated }) ChangeWindowMessageFilterEx(g_listener->hwnd, m, MSGFLT_ALLOW, nullptr);
     const std::pair<int, UINT> keys[] = { { HkStart, VK_SPACE }, { HkIsland, 'I' }, { HkDock, 'D' }, { HkBar, 'M' }, { HkFiles, 'F' } };
-    for (auto [id, vk] : keys) if (!RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk)) log(L"shortcut %d is taken by another app", id);
+    for (auto [id, vk] : keys) {
+        bool ok = RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk);
+        // Other apps like Ctrl+Alt+Space too, and Start must stay reachable from the keyboard.
+        if (!ok && id == HkStart) { ok = startOnS = RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S'); if (ok) log(L"Ctrl+Alt+Space is taken by another app, so Start uses Ctrl+Alt+S"); }
+        if (!ok) { log(L"shortcut %d is taken by another app", id); if (!takenKeys.empty()) takenKeys += L", "; takenKeys += id == HkStart ? L"Start" : id == HkIsland ? L"Island" : id == HkDock ? L"Dock" : id == HkBar ? L"Menu bar" : L"Files"; }
+    }
 
     g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     applySettings();

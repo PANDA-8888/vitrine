@@ -130,7 +130,13 @@ static void widgets(const char* dir) {
     deep["layout.json"] += R"({"type":"spacer"})";
     for (int i = 0; i < 14; ++i) deep["layout.json"] += "]}";
     REJECTS(w::validate(deep), "deeply");
-    for (std::string evil : { "../x.json", "C:\\x.json", "a//b.json", "/x.json", "a/../../x.json", "nul.json", "x.json.", "sub/COM1.txt" }) {
+    { // a zip made by Windows PowerShell 5.1 has backslashes in its names
+        auto g = f; g["sub/extra.json"] = "{}";
+        std::string b = w::writePackage(g);
+        for (size_t at; (at = b.find("sub/extra.json")) != std::string::npos;) b[at + 3] = '\\';
+        CHECK(w::readPackage(b).files == g);
+    }
+    for (std::string evil : { "..\\x.json", "../x.json", "C:\\x.json", "a//b.json", "/x.json", "a/../../x.json", "nul.json", "x.json.", "sub/COM1.txt" }) {
         mz_zip_archive z{}; void* mem; size_t n;
         mz_zip_writer_init_heap(&z, 0, 0);
         for (auto& [k, v] : f) mz_zip_writer_add_mem(&z, k.c_str(), v.data(), v.size(), 6);

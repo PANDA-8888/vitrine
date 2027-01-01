@@ -163,6 +163,8 @@ public:
     TopBar bar;
     Island island;
     bool signInShell = false;
+    bool startOnS = false;    // Ctrl+Alt+Space belongs to another app, so Start is on Ctrl+Alt+S
+    std::wstring takenKeys;   // shortcuts that another app holds
     bool taskbarWanted = false; // shown for its notification icons
     bool fullscreen = false;
     void setFullscreen(bool on);

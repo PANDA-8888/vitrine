@@ -349,6 +349,7 @@ Package readPackage(const std::string& bytes) {
         if (!mz_zip_reader_file_stat(&z, i, &st)) bad("The package is damaged.");
         if (st.m_is_directory) continue;
         std::string name = st.m_filename;
+        std::replace(name.begin(), name.end(), '\\', '/'); // Windows PowerShell 5.1 writes zips this way
         if (!safePath(name)) bad("The package has an unsafe file name.");
         if (st.m_is_encrypted || !st.m_is_supported) bad("The package uses an unsupported zip feature.");
         if (st.m_uncomp_size > kMaxFileBytes) bad("\"" + name + "\" is larger than 2 MB.");

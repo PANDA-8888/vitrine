@@ -75,7 +75,7 @@ jobs:
           Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, msoobe, wsl -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name)"; Stop-Process $_ -Force }
           Start-Sleep 3
       - name: Install, drive with real apps, measure, uninstall
-        shell: pwsh
+        shell: powershell # the one that every Windows 11 has; the release check uses PowerShell 7
         run: ./tests/run-e2e.ps1 -Setup (Get-Item dist/*-setup.exe) -Tools tools -Out results
       - uses: actions/upload-artifact@v5
         if: always()
