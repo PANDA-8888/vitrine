@@ -192,7 +192,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
         Gfx::get().init();
         if (!guarded) { // the guard gives the taskbar back if this process dies
             auto g = moduleFolder() + L"\\VitrineGuard.exe";
-            auto a = format(L"--watch %lu", GetCurrentProcessId());
+            auto a = vt::format(L"--watch %lu", GetCurrentProcessId());
             ShellExecuteW(nullptr, L"open", g.c_str(), a.c_str(), nullptr, SW_SHOWNORMAL);
         }
         vt::Shell::get().start(asShell);

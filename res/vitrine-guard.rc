@@ -1,0 +1,2 @@
+#define VT_DESCRIPTION "Vitrine recovery"
+#include "app.rc"

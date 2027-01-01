@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build
@@ -33,16 +33,16 @@ jobs:
           $f = Get-ChildItem dist\*.exe
           "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())  $($f.Name)" | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: installer
           path: dist
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: tests
           path: build/bin/e2e.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: symbols
           path: build/bin/*.pdb
@@ -59,15 +59,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with: { name: installer, path: dist }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { name: tests, path: tools }
       - name: Install, drive with real apps, measure, uninstall
         shell: pwsh
         run: ./tests/run-e2e.ps1 -Setup (Get-Item dist/*-setup.exe) -Tools tools -Out results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: desktop-${{ matrix.os }}
@@ -80,8 +80,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with: { name: installer, path: dist }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -98,8 +98,8 @@ jobs:
     timeout-minutes: 30
     permissions: { contents: write } # drafts are visible to writers only
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with: { name: tests, path: tools }
       - name: Download the installer from the release and test it
         shell: pwsh
@@ -110,7 +110,7 @@ jobs:
           $want = (Get-Content release/SHA256SUMS.txt).Split(" ")[0]
           if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch" }
           ./tests/run-e2e.ps1 -Setup $f -Tools tools -Out results
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: release-check-${{ matrix.os }}

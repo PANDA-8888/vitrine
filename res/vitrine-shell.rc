@@ -1,0 +1,2 @@
+#define VT_DESCRIPTION "Vitrine"
+#include "app.rc"

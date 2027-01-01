@@ -516,7 +516,7 @@ Control& Ui::button(const std::string& id, const RectF& r, const std::string& ic
     else if (h) fillRound(r, s.radius, t.fillHover);
     else if (s.filled) fillRound(r, s.radius, t.fill);
     if (t.highContrast && (s.filled || s.primary)) strokeRound(r, s.radius, t.stroke);
-    RectF in = r.inset(label.empty() ? 0 : 10, 0);
+    RectF in = r.inset(label.empty() ? 0.f : 10.f, 0);
     if (!ic.empty()) {
         if (label.empty()) icon(ic, RectF::xywh(r.cx() - s.iconSize / 2, r.cy() - s.iconSize / 2, s.iconSize, s.iconSize), fg);
         else if (s.align == Align::Center) {

@@ -24,23 +24,22 @@ target_precompile_headers(vitrine_ui PUBLIC src/ui/pch.h)
 target_link_libraries(vitrine_ui PUBLIC vitrine_core windowsapp d2d1 d3d11 dwrite dxgi dwmapi dxguid ole32 oleaut32 shell32 shlwapi
   user32 gdi32 advapi32 uiautomationcore propsys windowscodecs imm32 version CoreMessaging uuid)
 
-function(vitrine_app name description)
-  add_executable(${name} WIN32 ${ARGN} res/app.rc)
-  set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/app.manifest;${CMAKE_SOURCE_DIR}/src/version.h")
-  target_compile_definitions(${name} PRIVATE $<$<COMPILE_LANGUAGE:RC>:VT_DESCRIPTION="${description}">)
+function(vitrine_app name resource)
+  add_executable(${name} WIN32 ${ARGN} res/${resource}.rc)
+  set_source_files_properties(res/${resource}.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/app.rc;${CMAKE_SOURCE_DIR}/res/app.manifest;${CMAKE_SOURCE_DIR}/src/version.h")
   if(MSVC)
     target_link_options(${name} PRIVATE /MANIFEST:NO)
   endif()
 endfunction()
 
-vitrine_app(Vitrine "Vitrine" src/shell/main.cpp src/shell/hub.cpp src/shell/apps.cpp src/shell/dock.cpp src/shell/topbar.cpp
+vitrine_app(Vitrine vitrine-shell src/shell/main.cpp src/shell/hub.cpp src/shell/apps.cpp src/shell/dock.cpp src/shell/topbar.cpp
   src/shell/island.cpp src/shell/snapper.cpp src/shell/panels.cpp src/shell/widgets.cpp src/shell/settings.cpp)
 target_link_libraries(Vitrine PRIVATE vitrine_ui powrprof wtsapi32)
-vitrine_app(VitrineGuard "Vitrine recovery" src/guard/main.cpp)
+vitrine_app(VitrineGuard vitrine-guard src/guard/main.cpp)
 target_link_libraries(VitrineGuard PRIVATE user32 shell32 advapi32)
 if(EXISTS ${CMAKE_SOURCE_DIR}/src/files/main.cpp)
   file(GLOB files_src CONFIGURE_DEPENDS src/files/*.cpp)
-  vitrine_app(VitrineFiles "Vitrine Files" ${files_src})
+  vitrine_app(VitrineFiles vitrine-files ${files_src})
   target_link_libraries(VitrineFiles PRIVATE vitrine_ui)
 endif()
 
