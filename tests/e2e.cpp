@@ -205,8 +205,12 @@ static int player(const wchar_t* title) {
 
 static RECT workArea() { RECT r; SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0); return r; }
 
+static UINT_PTR taskbarState() { APPBARDATA a{ sizeof a }; return SHAppBarMessage(ABM_GETSTATE, &a); }
+static UINT_PTR g_taskbarBefore;
+
 static void startup() {
     HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    g_taskbarBefore = taskbarState();
     HANDLE p = run(g_bin + L"\\Vitrine.exe", L"");
     CloseHandle(p);
     check(until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Bar") && shown(L"Vitrine Island"); }, 15000), L"dock, bar and island open");
@@ -466,8 +470,7 @@ static void recovery() {
     check(code == 0 && processes(L"Vitrine.exe").empty(), L"recovery closes the shell");
     if (taskbar) {
         check(until([&] { return IsWindowVisible(FindWindowW(L"Shell_TrayWnd", nullptr)) != 0; }), L"recovery leaves Explorer's taskbar visible");
-        APPBARDATA a{ sizeof a };
-        check(!(SHAppBarMessage(ABM_GETSTATE, &a) & ABS_AUTOHIDE), L"the taskbar's own auto-hide setting is restored");
+        check(until([] { return taskbarState() == g_taskbarBefore; }), L"the taskbar's own auto-hide setting is restored");
     }
     BOOL dock = FALSE;
     SystemParametersInfoW(SPI_GETDOCKMOVING, 0, &dock, 0);
@@ -606,6 +609,7 @@ static int measure() {
     double cold = static_cast<double>(GetTickCount64());
     CloseHandle(run(g_bin + L"\\Vitrine.exe", L""));
     until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Island"); }, 20000);
+    if (!shown(L"Vitrine Dock")) { line(L"The shell did not start."); return 1; }
     line(L"Start to visible dock: %.0f ms", GetTickCount64() - cold);
     Sleep(15000);
     auto tree = [] { auto a = processes(L"Vitrine.exe"), b = processes(L"VitrineGuard.exe"); a.insert(a.end(), b.begin(), b.end()); return a; };
@@ -703,6 +707,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!g_uia) { say(L"FAIL", L"UI Automation is not available"); return 1; }
     if (measuring) return measure();
     startup();
+    if (!shown(L"Vitrine Dock")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
     HWND n = startMenu();
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
     island();

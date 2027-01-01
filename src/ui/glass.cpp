@@ -82,7 +82,8 @@ void Glass::create(Kind kind, float radius, float scale) {
     auto stroke = [&](wuc::CompositionRoundedRectangleGeometry& geo, float width, float inset) {
         geo = c.CreateRoundedRectangleGeometry();
         geo.Offset({ inset, inset });
-        geo.CornerRadius({ radius - inset, radius - inset });
+        float corner = std::max(0.f, radius - inset);
+        geo.CornerRadius({ corner, corner });
         auto n = format(L"%.3f", inset * 2);
         follow(geo, L"Size", (L"Max(g.Size - Vector2(" + n + L"," + n + L"), Vector2(0,0))").c_str());
         auto s = c.CreateSpriteShape(geo);
@@ -111,6 +112,7 @@ void Glass::setRect(const RectF& r, bool animate, float damping) {
 void Glass::setRadius(float px, bool animate) {
     radius_ = px;
     auto set = [&](wuc::CompositionRoundedRectangleGeometry& g, float r) {
+        r = std::max(0.f, r); // the system rejects negative radii
         if (animate && motion()) springTo(g, L"CornerRadius", Num2{ r, r });
         else { g.StopAnimation(L"CornerRadius"); g.CornerRadius({ r, r }); }
     };
