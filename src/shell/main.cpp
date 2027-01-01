@@ -62,7 +62,7 @@ struct Listener : Window {
 std::unique_ptr<Listener> g_listener;
 
 void CALLBACK taskbarShown(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWORD, DWORD) {
-    if (object != OBJID_WINDOW) return;
+    if (object != OBJID_WINDOW || Shell::get().taskbarWanted) return;
     wchar_t c[40] = {};
     GetClassNameW(h, c, 40);
     // Explorer shows its taskbars again when monitors or its auto-hide state change.

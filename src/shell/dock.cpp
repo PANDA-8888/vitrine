@@ -134,7 +134,7 @@ void Island::checkCovered() {
 }
 
 void Dock::sync(bool animate) {
-    if (!hwnd) return;
+    if (!hwnd || !dragging_.empty()) return; // the order is in the user's hand; the drop syncs again
     auto& apps = Apps::get();
     auto pins = list("pins"), hidden = list("hidden"), order = list("order");
     std::vector<std::unique_ptr<Item>> next;
@@ -274,6 +274,7 @@ void Dock::paint(Ui& ui) {
     };
     trayButton("tray", "tray", L"Notification icons", [] {
         // Other apps' notification icons belong to the Windows taskbar, so that is what opens.
+        Shell::get().taskbarWanted = true;
         recover::eachTaskbar([](HWND h) { ShowWindowAsync(h, SW_SHOWNA); });
         INPUT in[4]{};
         WORD keys[] = { VK_LWIN, 'B', 'B', VK_LWIN };
@@ -287,6 +288,7 @@ void Dock::paint(Ui& ui) {
             bool inUse = fg == bar || !wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland") || !wcscmp(cls, L"NotifyIconOverflowWindow");
             if (inUse) return;
             back.stop();
+            Shell::get().taskbarWanted = false;
             if (Settings::get().flag("hideTaskbar", true)) recover::hideTaskbar();
         });
     });

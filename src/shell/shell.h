@@ -163,6 +163,7 @@ public:
     TopBar bar;
     Island island;
     bool signInShell = false;
+    bool taskbarWanted = false; // shown for its notification icons
     bool fullscreen = false;
     void setFullscreen(bool on);
 private:

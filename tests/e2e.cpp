@@ -428,7 +428,12 @@ static void island() {
 }
 
 static void panels() {
-    HWND bar = vitrine(L"Vitrine Bar");
+    HWND bar = vitrine(L"Vitrine Bar"), taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
+    clickOn(vitrine(L"Vitrine Dock"), L"tray");
+    check(until([&] { return IsWindowVisible(taskbar) != 0; }), L"the tray button brings up Windows' notification icons");
+    Sleep(700); screenshot(L"tray"); key({ VK_ESCAPE });
+    SetForegroundWindow(bar);
+    check(until([&] { return !IsWindowVisible(taskbar); }, 20000), L"the Windows taskbar hides again afterwards");
     clickOn(bar, L"network");
     check(until([] { return shown(L"Controls"); }), L"the control panel opens from the bar");
     Sleep(500); screenshot(L"controls"); key({ VK_ESCAPE });
