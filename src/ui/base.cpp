@@ -92,7 +92,12 @@ bool writeFile(const std::wstring& path, std::string_view data) {
         if (!WriteFile(h.get(), data.data(), static_cast<DWORD>(data.size()), &put, nullptr) || put != data.size()) return false;
         FlushFileBuffers(h.get());
     }
-    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    for (int i = 0;; ++i) { // a virus scanner or a backup can hold the old file for a moment
+        if (MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+        DWORD e = GetLastError();
+        if (i == 5 || (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED)) return false;
+        Sleep(15);
+    }
 }
 
 void log(const wchar_t* fmt, ...) {
@@ -224,7 +229,9 @@ void Settings::set(const std::string& key, Json value) { root_.set(key, std::mov
 void Settings::saveSoon() { timer_.start(400, [this] { saveNow(); }, false); }
 void Settings::saveNow() {
     timer_.stop();
-    if (!writeFile(dataFolder() + L"\\settings.json", root_.dump())) log(L"could not save settings: %lu", GetLastError());
+    if (writeFile(dataFolder() + L"\\settings.json", root_.dump())) return;
+    log(L"could not save settings: %lu", GetLastError());
+    timer_.start(2000, [this] { saveNow(); }, false);
 }
 
 } // namespace vt
