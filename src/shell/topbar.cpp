@@ -59,10 +59,12 @@ void TopBar::layout() {
     RECT m = monitorRect(mon, false);
     SetWindowPos(hwnd, HWND_TOPMOST, m.left, m.top, m.right - m.left, px(kHeight), SWP_NOACTIVATE);
     if (glass) glass->setRect({ 0, 0, static_cast<float>(m.right - m.left), static_cast<float>(px(kHeight)) }, false);
-    bar_.place(Settings::get()["barMode"].string("auto") == "hide" ? 0 : px(kHeight));
+    reserve();
     luma_ = -1;
     surroundings();
 }
+
+void TopBar::reserve() { bar_.place(Settings::get()["barMode"].string("auto") == "hide" || Edges::get().yields() ? 0 : px(kHeight)); }
 
 // Over the desktop the bar is almost clear and its text follows the wallpaper. Over an app it is
 // frosted, in the colours of the theme.

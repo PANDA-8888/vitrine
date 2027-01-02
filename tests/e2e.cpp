@@ -445,6 +445,7 @@ static void hiding(HWND n) {
     check(until(gone), L"they leave again with the pointer");
     ShowWindow(n, SW_RESTORE);
     check(until([] { return shown(L"Vitrine Bar") && shown(L"Vitrine Island"); }), L"they stay once the window is smaller again");
+    check(until([] { return workArea().top > 0; }), L"and the bar has its strip of the screen back");
     ShowWindow(n, SW_MAXIMIZE);
     check(until(gone), L"maximizing without a drag hides them too");
 }

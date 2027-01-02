@@ -391,7 +391,7 @@ struct Widgets::Placed : Window {
         POINT at{ j["x"].integer(), j["y"].integer() };
         HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
         float k = monitorScale(mon);
-        RECT work = monitorRect(mon, true);
+        RECT work = Edges::workArea(mon);
         int cw = static_cast<int>((std::clamp(j["w"].integer(m.width), m.minWidth, m.maxWidth) + 2 * kShade) * k);
         int ch = static_cast<int>((std::clamp(j["h"].integer(m.height), m.minHeight, m.maxHeight) + 2 * kShade) * k);
         int shade = static_cast<int>(kShade * k);
@@ -599,7 +599,7 @@ void Widgets::place(const std::string& id) {
     if (!loaded_) reload();
     auto w = find(id);
     if (!w) return;
-    RECT work = monitorRect(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), true);
+    RECT work = Edges::workArea(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
     float k = monitorScale(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
     int n = static_cast<int>(placed_.size());
     Json j = Json::object();
@@ -632,7 +632,7 @@ void Widgets::configure(const std::string& instance) {
     for (auto& p : placed_) if (p->instance == instance) {
         float h = 2 * (kShade + 18) + 40;
         for (auto& s : p->view->widget->package.manifest.settings) h += s.type == "toggle" ? 44 : s.type == "text" ? 68 : s.type == "number" ? 62 : 66;
-        RECT r = p->toScreen(p->client()), work = monitorRect(MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST), true);
+        RECT r = p->toScreen(p->client()), work = Edges::workArea(MonitorFromWindow(p->hwnd, MONITOR_DEFAULTTONEAREST));
         int w = p->px(320 + 2 * kShade), H = p->px(h);
         int x = std::clamp<int>(r.left - w > work.left ? r.left - w : r.right, work.left, work.right - w), y = std::clamp<int>(r.top, work.top, std::max<int>(work.top, work.bottom - H));
         configure_ = std::make_unique<Configure>();

@@ -32,6 +32,8 @@ public:
     void layout();
     void reveal(bool top, int holdMs = 0); // as if the pointer had gone to the edge
     void fullscreenApp(bool on) { fullscreenApp_ = on; updateSoon(); }
+    bool yields() const { return yield_; }      // the bar's strip belongs to a maximized window
+    static RECT workArea(HMONITOR m);           // where windows and widgets go: always clear of the bar
     bool covered() const { return covered_; }   // an app fills the main screen
     bool shown(bool top) const { return top ? bar_ : dock_; }
 private:
@@ -42,10 +44,9 @@ private:
     void watch();
     std::unique_ptr<Edge> edges_[2];
     Timer soon_, watch_, gone_[2];
-    bool bar_ = false, dock_ = false, covered_ = false, fullscreenApp_ = false, titled_ = false, game_ = false;
+    bool bar_ = false, dock_ = false, covered_ = false, fullscreenApp_ = false, titled_ = false, game_ = false, yield_ = false;
     bool revealed_[2]{};
     ULONGLONG until_[2]{};
-    std::map<HWND, int> tries_;
     HWINEVENTHOOK hook_ = nullptr;
     DWORD hooked_ = 0;
 };
@@ -121,6 +122,7 @@ class TopBar : public Window {
 public:
     void open();
     void layout();
+    void reserve();
     void focusKeyboard();
     static constexpr float kHeight = 32;
     void surroundings();        // the wallpaper or what lies behind has changed

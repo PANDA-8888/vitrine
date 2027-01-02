@@ -10,7 +10,7 @@ The fastest way to start is to copy [`widgets/example`](../widgets/example), whi
 mine.vwidget
 ├─ manifest.json     required, at the top level
 ├─ layout.json       the desktop layout
-├─ compact.json      optional, for the closed island
+├─ compact.json      optional, for the notch at rest
 └─ assets/logo.png
 ```
 
@@ -52,10 +52,10 @@ Vitrine checks the whole package before it installs anything. Unknown properties
 | `id` | `yourname.widget`. Lowercase letters, digits, `-`, `_` and at least one dot. Never change it between versions. |
 | `name`, `version` | Required. The version is digits and dots. |
 | `size` | Optional, in pixels at 100% scaling. Width 80 to 800, height 40 to 600. |
-| `island` | `true` lets people add the widget to the island. |
+| `island` | `true` lets people add the widget to the notch. |
 | `data` | The providers the widget uses. A widget gets no others. |
 | `settings` | Up to 20. People change them for each placed copy. |
-| `compact` | A layout for the closed island. Needs `island`. |
+| `compact` | A layout for the notch at rest. Needs `island`. |
 
 Setting types: `text`, `toggle`, `number` (with `min` and `max`) and `choice` (with `options`). Each needs a `default`.
 

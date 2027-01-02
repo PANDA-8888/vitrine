@@ -11,7 +11,9 @@ int ms(int v) { return motion() ? v : 0; }
 template <class Anim, class V>
 static void spring(wuc::CompositionObject& target, const wchar_t* property, V to, Anim a, float periodMs, float damping) {
     a.FinalValue(to);
-    a.Period(milliseconds(static_cast<int>(periodMs)));
+    // The system takes its "period" as 1/w of the spring, as measured from recorded frames. Callers give the
+    // time of a whole swing, 2 pi/w, which is about how long the movement is seen.
+    a.Period(duration_cast<winrt::Windows::Foundation::TimeSpan>(duration<float, std::milli>(std::max(periodMs, 1.f) / 6.2832f)));
     a.DampingRatio(damping);
     a.StopBehavior(wuc::AnimationStopBehavior::LeaveCurrentValue);
     target.StartAnimation(property, a);
@@ -251,12 +253,13 @@ void Glass::rebuildShadow() {
     auto im = std::make_shared<lens::Image>();
     im->w = im->h = n;
     im->px.resize(static_cast<size_t>(n) * n);
-    float strength = theme().dark ? .48f : .26f, sigma = 11 * scale_, drop = 6 * scale_, body = static_cast<float>(n - 2 * m);
+    bool hole = kind_ != Kind::Black; // the notch is opaque, and its corners change while it grows
+    float strength = theme().dark ? .55f : .36f, sigma = 10 * scale_, drop = 5 * scale_, body = static_cast<float>(n - 2 * m);
     for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         float nx, ny;
         float in = lens::roundedDistance(x + .5f - m, y + .5f - m, body, body, radius_, nx, ny);
         float d = -lens::roundedDistance(x + .5f - m, y + .5f - m - drop, body, body, radius_, nx, ny);
-        float a = strength * (d <= 0 ? 1 : std::exp(-d * d / (2 * sigma * sigma))) * std::clamp(.5f - in, 0.f, 1.f);
+        float a = strength * .5f * std::erfc(d / (sigma * 1.4142f)) * (hole ? std::clamp(.5f - in, 0.f, 1.f) : 1.f);
         float edge = static_cast<float>(std::min({ x, y, n - 1 - x, n - 1 - y })) / (4 * scale_);
         im->px[static_cast<size_t>(y) * n + x] = static_cast<uint32_t>(a * std::min(edge, 1.f) * 255 + .5f) << 24;
     }

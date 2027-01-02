@@ -42,9 +42,12 @@ Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreve
 Source: "..\third_party\miniz\LICENSE"; DestDir: "{app}"; DestName: "miniz-LICENSE.txt"; Flags: ignoreversion
 Source: "..\third_party\inter\OFL.txt"; DestDir: "{app}"; DestName: "Inter-LICENSE.txt"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Vitrine Files.lnk"
+
 [Icons]
 Name: "{autoprograms}\Vitrine"; Filename: "{app}\Vitrine.exe"
-Name: "{autoprograms}\Vitrine Files"; Filename: "{app}\VitrineFiles.exe"
+Name: "{autoprograms}\Files"; Filename: "{app}\VitrineFiles.exe"
 Name: "{autoprograms}\Restore Explorer (Vitrine recovery)"; Filename: "{app}\VitrineGuard.exe"; Parameters: "--restore"
 Name: "{autodesktop}\Vitrine"; Filename: "{app}\Vitrine.exe"; Tasks: desktopicon
 

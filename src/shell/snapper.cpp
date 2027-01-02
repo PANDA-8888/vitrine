@@ -1,5 +1,6 @@
 #include "snapper.h"
 #include "apps.h"
+#include "shell.h"
 #include "../guard/recover.h"
 
 namespace vt {
@@ -115,7 +116,7 @@ void Snapper::begin(HWND h) {
 void Snapper::enter(HMONITOR m) {
     monitor_ = m;
     active_target_ = -1;
-    RECT work = monitorRect(m, true);
+    RECT work = Edges::workArea(m);
     float k = monitorScale(m);
     RECT frame = frameBounds(dragged_);
     auto lim = limits_;

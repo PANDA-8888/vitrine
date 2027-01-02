@@ -1,8 +1,8 @@
 // When the menu bar, the notch and the dock are on screen.
 //
 // The bar owns a strip of the work area, so that ordinary windows and desktop icons stay clear of
-// it. A maximized window gets that strip too: it is stretched to the whole screen while the bar
-// slides away, as a full-screen window is on other systems.
+// it. While a window is maximized the bar gives that strip up: Windows then lets the window grow
+// to the whole screen, and the bar slides away.
 #include "shell.h"
 #include "widgets.h"
 
@@ -88,28 +88,22 @@ static void CALLBACK moved(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG child
 // How far a maximized window's frame reaches past the edges of its screen.
 static int overhang(const RECT& r, const RECT& m) { return std::clamp<int>((r.right - r.left - (m.right - m.left)) / 2, 0, 40); }
 
-// Gives maximized windows the strip that the bar leaves.
+// Gives the bar's strip of the screen to maximized windows, and takes it back afterwards.
 void Edges::fit() {
-    if (mode("barMode", "auto") == "always") return;
     HMONITOR mon = primary();
-    RECT m = monitorRect(mon, false), work = monitorRect(mon, true);
-    int strip = work.top - m.top;
-    if (strip <= 0) return;
-    bool again = false;
-    for (auto& w : Apps::get().windows) {
-        if (w.minimized || !IsZoomed(w.hwnd) || MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST) != mon) { tries_.erase(w.hwnd); continue; }
-        RECT r{};
-        GetWindowRect(w.hwnd, &r);
-        int top = m.top - overhang(r, m);
-        if (r.top <= top + 1) { tries_.erase(w.hwnd); continue; }
-        int& n = tries_[w.hwnd];
-        if (n >= 3) continue; // it holds its place, as windows of administrators do, so the bar stays above it
-        if (!n && isElevatedWindow(w.hwnd)) { n = 3; continue; }
-        ++n;
-        SetWindowPos(w.hwnd, nullptr, r.left, top, r.right - r.left, r.bottom - top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-        again = true;
-    }
-    if (again) soon_.start(70, [this] { update(); }, false);
+    bool yield = false;
+    if (mode("barMode", "auto") != "always")
+        for (auto& w : Apps::get().windows) if (!w.minimized && IsZoomed(w.hwnd) && MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST) == mon) yield = true;
+    if (yield == yield_) return;
+    yield_ = yield;
+    Shell::get().bar.reserve();
+    soon_.start(70, [this] { update(); }, false); // the windows change size a moment later
+}
+
+RECT Edges::workArea(HMONITOR m) {
+    RECT work = monitorRect(m, true);
+    if (m == primary() && mode("barMode", "auto") != "hide") work.top = std::max<LONG>(work.top, monitorRect(m, false).top + Shell::get().bar.px(TopBar::kHeight));
+    return work;
 }
 
 void Edges::update() {
