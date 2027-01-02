@@ -694,7 +694,7 @@ void Ui::divider(const RectF& r) { fill(r, theme().stroke); }
 namespace {
 struct Tip : Window {
     std::wstring text;
-    void paint(Ui& ui) override { ui.text(text, client().inset(20), theme().text, { 12, 500, Align::Center }); }
+    void paint(Ui& ui) override { ui.text(text, client().inset(34), theme().text, { 12, 500, Align::Center }); }
 };
 std::unique_ptr<Tip> g_tip;
 Timer g_tipTimer, g_tipClose;
@@ -716,14 +716,14 @@ void Window::tooltip(const Control* c) {
         HMONITOR mon = MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST);
         float k = monitorScale(mon);
         RECT area = monitorRect(mon, false);
-        int w = static_cast<int>((std::min(Gfx::get().measure(s, { 12, 500 }) + 24, 420.f) + 40) * k), h = static_cast<int>(68 * k);
+        int w = static_cast<int>((std::min(Gfx::get().measure(s, { 12, 500 }) + 24, 420.f) + 68) * k), h = static_cast<int>(96 * k);
         int x = std::clamp<int>((r.left + r.right - w) / 2, area.left, area.right - w);
         bool above = r.top > (area.top + area.bottom) / 2;
-        int y = above ? r.top - h + static_cast<int>(8 * k) : r.bottom - static_cast<int>(8 * k);
+        int y = above ? r.top - h + static_cast<int>(22 * k) : r.bottom - static_cast<int>(22 * k);
         g_tip = std::make_unique<Tip>();
         g_tip->text = s;
         g_tip->create({ .title = L"", .topmost = true, .noActivate = true, .clickThrough = true }, { x, y, x + w, y + h });
-        g_tip->addGlass(Glass::Kind::Frosted, 9, g_tip->client().inset(20));
+        g_tip->addGlass(Glass::Kind::Frosted, 9, g_tip->client().inset(34));
         g_tip->root.Opacity(0);
         g_tip->show(false);
         fadeTo(g_tip->root, 1, 120);

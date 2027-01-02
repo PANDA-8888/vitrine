@@ -96,6 +96,7 @@ static void record(const wchar_t* name, RECT area, int ms, std::function<void()>
 // Build machines start small and plain. A larger screen and a picture show what people see.
 static void dressUp() {
     if (!_wgetenv(L"GITHUB_ACTIONS")) return;
+    SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(TRUE)), SPIF_SENDCHANGE); // servers have animations off
     DEVMODEW d{};
     d.dmSize = sizeof d;
     d.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
@@ -110,12 +111,12 @@ static void dressUp() {
     BITMAPFILEHEADER bf{ 0x4D42, static_cast<DWORD>(sizeof bf + sizeof bi + w * h * 4), 0, 0, sizeof bf + sizeof bi };
     std::vector<DWORD> px(w * h);
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { // soft hills of colour
-        double u = x / double(w), v = 1 - y / double(h), c[3] = { .10 + .10 * v, .16 + .30 * v, .42 + .42 * v };
-        const double hills[][6] = { { .30, .16, .05, .98, .42, .30 }, { .46, .10, .09, .93, .30, .52 }, { .62, .09, .14, .52, .22, .72 }, { .80, .07, .20, .16, .14, .46 } };
+        double u = x / double(w), v = y / double(h), c[3] = { .99 - .20 * v, .66 - .16 * v, .50 + .22 * v };
+        static const double hills[][7] = { { .34, .10, 3.1, .4, .93, .42, .45 }, { .46, .11, 3.9, 2.2, .78, .28, .55 }, { .58, .12, 3.3, 4.2, .52, .24, .68 }, { .72, .10, 4.3, .9, .27, .22, .66 }, { .86, .09, 3.6, 3.0, .10, .14, .45 } };
         for (auto& k : hills) {
-            double line = 1 - k[0] * .95 - .0 + k[1] * std::sin(u * 5.2 + k[2] * 40) * .6 - .05, a = 1 / (1 + std::exp(-((1 - v) - line) * 60));
-            double lit = .78 + .35 * std::sin(u * 3.1 + k[2] * 22) * .5 + .25 * (1 - v);
-            for (int i = 0; i < 3; ++i) c[i] += (k[3 + i] * lit - c[i]) * a;
+            double line = k[0] + k[1] * std::sin(u * k[2] + k[3]) * .8 + .03 * std::sin(u * k[2] * 2.3 + k[3] * 1.7), a = 1 / (1 + std::exp(-(v - line) * 260));
+            double lit = 1.22 - 1.1 * std::clamp(v - line, 0.0, .6) + .10 * std::sin(u * 2.4 + k[3]);
+            for (int i = 0; i < 3; ++i) c[i] += (k[4 + i] * lit - c[i]) * a;
         }
         auto q = [](double z) { return static_cast<DWORD>(std::clamp(z, 0.0, 1.0) * 255); };
         px[static_cast<size_t>(h - 1 - y) * w + x] = q(c[0]) << 16 | q(c[1]) << 8 | q(c[2]);

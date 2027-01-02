@@ -237,6 +237,9 @@ void Glass::applyTheme() {
         innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .35f), rgb(0xFFFFFF, .05f), rgb(0x0B1220, .06f)) : nullptr);
     }
     shadow_.IsVisible(!t.highContrast && !plain_);
+    float seen = veil_ ? .35f : 1.f; // under a veil, most of what is behind comes through as it is
+    still_.Opacity(seen);
+    backdrop_.Opacity(seen);
     if (lens_) fadeTo(lens_, usesLens() && !soft_ && !(covered_ && live) && wallpaperLuma_ >= 0 ? 1.f : 0.f);
     rebuildShadow();
     place();
