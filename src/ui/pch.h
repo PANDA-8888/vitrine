@@ -2,6 +2,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h> // before windows.h, which would bring the first version
 #include <windows.h>
 #include <windowsx.h>
 #include <unknwn.h>

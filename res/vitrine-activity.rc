@@ -1,0 +1,4 @@
+#define VT_DESCRIPTION "Activity Monitor"
+#define VT_ICON "activity.ico"
+#define VT_UI
+#include "app.rc"

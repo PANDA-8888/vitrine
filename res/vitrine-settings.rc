@@ -1,0 +1,4 @@
+#define VT_DESCRIPTION "Settings"
+#define VT_ICON "settings.ico"
+#define VT_UI
+#include "app.rc"

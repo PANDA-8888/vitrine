@@ -57,6 +57,7 @@ public:
     void open();
     void layout();
     void sync(bool animate = true);
+    void followReplacements(); // pins, after an app was chosen over another
     void focusKeyboard();
     void setPinned(const std::wstring& key, bool pinned);
     void setHidden(const std::wstring& key, bool hidden);
@@ -253,6 +254,8 @@ public:
     void applySettings();      // after a settings change
     void wallpaperChanged();
     void openFiles(const std::wstring& args = {});
+    void openWindows(const std::wstring& uri);          // a page of Settings, in ours where it has one
+    void replacementsChanged();
     Dock dock;
     TopBar bar;
     Island island;

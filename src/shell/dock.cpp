@@ -1,5 +1,6 @@
 #include "shell.h"
 #include "../guard/recover.h"
+#include "../ui/defaults.h"
 
 namespace vt {
 
@@ -131,11 +132,36 @@ void Dock::open() {
         saveList("pins", { L"Microsoft.Windows.Explorer", L"MSEdge", L"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
                            L"Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", L"Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" });
     }
+    followReplacements();
     auto& apps = Apps::get();
     tokens_ = { apps.changed.add([this] { sync(); }), apps.catalogChanged.add([this] { sync(); }), apps.geometryChanged.add([this] { checkCovered(); }) };
     sync(false);
     layout();
     refreshLens();
+}
+
+// When an app of ours takes over from a Windows one, it also takes its place in the dock, and gives it
+// back when it is turned off. Each change is made once, so what the user pins later stays.
+void Dock::followReplacements() {
+    auto done = list("replaced");
+    bool changed = false;
+    for (auto& a : defaults::apps()) {
+        auto key = defaults::wide(a.key);
+        bool on = defaults::replaces(a), was = contains(done, key);
+        if (on == was || (on && GetFileAttributesW(defaults::path(a).c_str()) == INVALID_FILE_ATTRIBUTES)) continue;
+        for (auto* name : { "pins", "order", "hidden" }) {
+            std::vector<std::wstring> out;
+            for (auto& k : list(name)) {
+                bool swap = on ? defaults::standIn(k) == &a || defaults::byExe(k) == &a : same(k, a.id);
+                auto now = !swap ? k : on ? std::wstring(a.id) : std::wstring(a.replaces[0]);
+                if (!contains(out, now)) out.push_back(now);
+            }
+            saveList(name, out);
+        }
+        if (on) done.push_back(key); else done.erase(std::remove(done.begin(), done.end(), key), done.end());
+        changed = true;
+    }
+    if (changed) saveList("replaced", done);
 }
 
 // The parts that are always there: the glass, Start, the line and the Recycle Bin.

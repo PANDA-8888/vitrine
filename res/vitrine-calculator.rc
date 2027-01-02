@@ -1,0 +1,4 @@
+#define VT_DESCRIPTION "Calculator"
+#define VT_ICON "calculator.ico"
+#define VT_UI
+#include "app.rc"

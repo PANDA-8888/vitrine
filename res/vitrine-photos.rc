@@ -1,0 +1,4 @@
+#define VT_DESCRIPTION "Photos"
+#define VT_ICON "photos.ico"
+#define VT_UI
+#include "app.rc"

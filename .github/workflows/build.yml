@@ -91,7 +91,7 @@ jobs:
   # publishing it is one click and the download is there at once. A tag such as v1.2.0-rc1 makes a
   # pre-release instead, which is published here.
   draft:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     needs: desktop-test
     runs-on: ubuntu-latest
     permissions: { contents: write }

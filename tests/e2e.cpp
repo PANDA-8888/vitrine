@@ -363,6 +363,8 @@ static void tidy() {
     Sleep(300);
 }
 
+static std::wstring dockId(const wchar_t* part);
+
 static void startup() {
     clearDesktop();
     dressUp();
@@ -381,6 +383,7 @@ static void startup() {
     check(until([] { return !processes(L"VitrineGuard.exe").empty(); }), L"recovery guard is running");
     if (taskbar) check(until([&] { return !IsWindowVisible(taskbar); }), L"Windows taskbar is hidden");
     check(until([] { return elements(vitrine(L"Vitrine Dock"), L"app:").size() >= 2; }, 20000), L"dock shows installed pinned apps");
+    check(until([] { return !dockId(L"vitrine.files").empty() && !dockId(L"vitrine.system").empty() && !dockId(L"vitrine.text").empty(); }) && dockId(L"microsoft.windows.explorer").empty() && dockId(L"immersivecontrolpanel").empty(), L"Files, Settings and Text Editor stand in the dock instead of the Windows apps");
     RECT w = workArea();
     HMONITOR m = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{ sizeof mi };
@@ -407,6 +410,11 @@ static void startup() {
     check(until([] { return !shown(L"Vitrine Dock"); }), L"the dock leaves when the pointer does");
 }
 
+static HWND appWindow(const wchar_t* id) {
+    struct Find { const wchar_t* id; HWND h; } f{ id, nullptr };
+    EnumWindows([](HWND h, LPARAM p) -> BOOL { auto* f = reinterpret_cast<Find*>(p); if (GetPropW(h, f->id)) { f->h = h; return FALSE; } return TRUE; }, reinterpret_cast<LPARAM>(&f));
+    return f.h;
+}
 static HWND startMenu() {
     HWND dock = vitrine(L"Vitrine Dock");
     check(clickOn(dock, L"start") && until([] { return shown(L"Start"); }), L"Start opens from the dock");
@@ -421,9 +429,17 @@ static HWND startMenu() {
     check(!hits.empty() && hits.size() < all, L"search narrows the list to " + std::to_wstring(hits.size()));
     screenshot(L"start-search");
     key({ VK_RETURN });
-    HWND n = newWindow(L"Notepad", L"Notepad", 25000);
-    check(n != nullptr, L"Notepad launches from search");
+    HWND own = nullptr;
+    check(until([&] { own = appWindow(L"Vitrine.Text"); return own && IsWindowVisible(own); }, 15000), L"searching for Notepad finds and opens Text Editor, which replaces it");
     check(until([] { return !shown(L"Start"); }), L"Start closes after launching");
+    check(until([] { return !dockId(L"vitrine.text").empty(); }), L"Text Editor has its own place in the dock");
+    if (own) PostMessageW(own, WM_CLOSE, 0, 0);
+    until([] { return processes(L"VitrineText.exe").empty(); });
+    // The tests of the dock and of snapping use a window that is not ours.
+    ShellExecuteW(nullptr, L"open", L"notepad.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    HWND n = newWindow(L"Notepad", L"Notepad", 25000);
+    check(n != nullptr, L"the Notepad of Windows still opens");
+    if (n) SetForegroundWindow(n);
     return n;
 }
 
@@ -922,7 +938,7 @@ static void openAndClose() {
 
 static void put(const std::wstring& path, const char* text) { if (FILE* f = _wfopen(path.c_str(), L"wb")) { fputs(text, f); fclose(f); } }
 static bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
-static HWND filesWindow() { HWND out = nullptr; EnumWindows([](HWND h, LPARAM p) -> BOOL { if (GetPropW(h, L"VitrineFiles")) { *reinterpret_cast<HWND*>(p) = h; return FALSE; } return TRUE; }, reinterpret_cast<LPARAM>(&out)); return out; }
+static HWND filesWindow() { HWND out = nullptr; EnumWindows([](HWND h, LPARAM p) -> BOOL { if (GetPropW(h, L"Vitrine.Files")) { *reinterpret_cast<HWND*>(p) = h; return FALSE; } return TRUE; }, reinterpret_cast<LPARAM>(&out)); return out; }
 
 static void fileManager() {
     std::wstring root = g_out + L"\\files";
@@ -996,6 +1012,174 @@ static void fileManager() {
     clickOn(f, L"view");
     PostMessageW(f, WM_CLOSE, 0, 0);
     check(until([] { return processes(L"VitrineFiles.exe").empty(); }), L"closing the window ends the process");
+}
+
+// ---- The apps that replace those of Windows ----------------------------------------------
+
+static HWND openApp(const wchar_t* exe, const std::wstring& args, const wchar_t* id) {
+    CloseHandle(run(g_bin + L"\\" + exe, args));
+    HWND h = nullptr;
+    if (!check(until([&] { h = appWindow(id); return h && IsWindowVisible(h); }, 15000), std::wstring(exe) + L" opens")) return nullptr;
+    SetForegroundWindow(h);
+    Sleep(1000);
+    return h;
+}
+static void closeApp(HWND h, const wchar_t* exe) { if (h) PostMessageW(h, WM_CLOSE, 0, 0); check(until([&] { return processes(exe).empty(); }), std::wstring(exe) + L" ends when its window closes"); }
+
+static void textEditor() {
+    auto path = g_out + L"\\letter.txt";
+    put(path, "Dear reader,\r\nthis line has umlauts: Gr\xC3\xBC\xC3\x9F" "e\r\nand a last line\r\n");
+    HWND h = openApp(L"VitrineText.exe", L"\"" + path + L"\"", L"Vitrine.Text");
+    if (!h) return;
+    check(until([&] { return property(h, L"tab0").find(L"letter.txt") != std::wstring::npos; }), L"the editor shows the file in a tab: " + property(h, L"tab0"));
+    clickOn(h, L"text");
+    key({ VK_CONTROL, VK_END });
+    type(L"typed here");
+    key({ VK_RETURN });
+    type(L"and here");
+    Sleep(300);
+    screenshot(L"text-editor");
+    key({ VK_CONTROL, 'S' });
+    check(until([&] { return slurp(path).find("and a last line\r\ntyped here\r\nand here") != std::string::npos; }), L"what is typed is saved with the line ends of the file");
+    check(slurp(path).find("Gr\xC3\xBC\xC3\x9F" "e") != std::string::npos, L"the encoding of the file is kept");
+    key({ VK_CONTROL, 'Z' });
+    key({ VK_CONTROL, 'S' });
+    check(until([&] { return slurp(path).find("and here") == std::string::npos; }), L"undo works after saving");
+    key({ VK_CONTROL, 'F' });
+    Sleep(200);
+    type(L"line");
+    Sleep(500);
+    screenshot(L"text-editor-find");
+    key({ VK_ESCAPE });
+    key({ VK_CONTROL, 'T' });
+    Sleep(300);
+    type(L"not saved yet");
+    Sleep(400);
+    closeApp(h, L"VitrineText.exe");
+    h = openApp(L"VitrineText.exe", L"", L"Vitrine.Text");
+    check(h && until([&] { return elements(h, L"tab").size() >= 2; }), L"unsaved text and open tabs are there again after a restart");
+    screenshot(L"text-editor-restored");
+    closeApp(h, L"VitrineText.exe");
+}
+
+static void calculator() {
+    HWND h = openApp(L"VitrineCalculator.exe", L"", L"Vitrine.Calculator");
+    if (!h) return;
+    type(L"12*(3+4)");
+    key({ VK_RETURN });
+    check(until([&] { return property(h, L"display").find(L"84") != std::wstring::npos; }), L"12*(3+4) gives 84: " + property(h, L"display"));
+    Sleep(300);
+    screenshot(L"calculator");
+    const std::pair<WORD, const wchar_t*> modes[] = { { WORD('2'), L"Scientific" }, { WORD('3'), L"Programmer" }, { WORD('4'), L"Convert" } };
+    for (auto& [k, name] : modes) {
+        key({ VK_CONTROL, k });
+        check(until([&] { return property(h, L"mode").find(name) != std::wstring::npos; }), std::wstring(L"the calculator changes to ") + name + L": " + property(h, L"mode"));
+        Sleep(700);
+        screenshot((std::wstring(L"calculator-") + name).c_str());
+    }
+    key({ VK_CONTROL, '1' });
+    closeApp(h, L"VitrineCalculator.exe");
+}
+
+static void photos() {
+    HWND h = openApp(L"VitrinePhotos.exe", L"\"" + g_out + L"\"", L"Vitrine.Photos");
+    if (!h) return;
+    check(until([&] { return elements(h, L"picture").size() > 3; }, 10000), L"Photos shows the pictures of a folder");
+    Sleep(2500);
+    screenshot(L"photos");
+    check(clickOn(h, L"picture1") && (key({ VK_RETURN }), until([&] { return element(h, L"image") != nullptr; }, 8000)), L"a picture opens large");
+    Sleep(900);
+    auto first = property(h, L"image");
+    key({ VK_RIGHT });
+    check(until([&] { auto now = property(h, L"image"); return !now.empty() && now != first; }), L"the arrow key shows the next picture");
+    Sleep(900);
+    screenshot(L"photos-viewer");
+    closeApp(h, L"VitrinePhotos.exe");
+}
+
+static void activity() {
+    HWND h = openApp(L"VitrineActivity.exe", L"", L"Vitrine.Activity");
+    if (!h) return;
+    check(until([&] { return elements(h, L"row:").size() > 8; }, 10000), L"Activity Monitor lists what runs");
+    Sleep(7000);
+    screenshot(L"activity");
+    // A program of our own is ended from the list.
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    HANDLE victim = run(self, L"--idle");
+    clickOn(h, L"search");
+    type(std::to_wstring(GetProcessId(victim)).c_str());
+    check(until([&] { return elements(h, L"row:").size() == 1; }, 8000), L"search finds one process by its number");
+    auto rows = elements(h, L"row:");
+    if (rows.size() == 1) {
+        clickOn(h, rows[0].first.c_str());
+        key({ VK_DELETE });
+        HWND box = nullptr;
+        check(until([&] { box = FindWindowW(L"#32770", L" "); return box && IsWindowVisible(box); }), L"it asks before it ends a program");
+        Sleep(500);
+        screenshot(L"activity-quit");
+        if (box) { SendMessageW(box, TDM_CLICK_BUTTON, 101, 0); }
+        check(WaitForSingleObject(victim, 5000) == WAIT_OBJECT_0, L"Force Quit ends it");
+    }
+    TerminateProcess(victim, 0);
+    CloseHandle(victim);
+    closeApp(h, L"VitrineActivity.exe");
+}
+
+static void settingsApp() {
+    HWND h = openApp(L"VitrineSettings.exe", L"", L"Vitrine.System");
+    if (!h) return;
+    const std::pair<const wchar_t*, const wchar_t*> pages[] = { { L"network", L"networks" }, { L"bluetooth", L"adddevice" }, { L"display", L"resolution0" }, { L"sound", L"moresound" }, { L"appearance", L"choosewallpaper" }, { L"input", L"speed" }, { L"power", L"powermode" }, { L"apps", L"uninstall0" }, { L"defaults", L"replace:text" }, { L"storage", L"emptybin" }, { L"windows", L"place0" }, { L"about", L"update" } };
+    for (auto& [page, has] : pages) {
+        bool ok = clickOn(h, (std::wstring(L"page:") + page).c_str()) && until([&] { return element(h, has) != nullptr; }, 25000);
+        check(ok, std::wstring(L"Settings shows its page: ") + page);
+        Sleep(1200);
+        screenshot((std::wstring(L"settings-app-") + page).c_str());
+    }
+    int before = 0, after = 0;
+    SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &before, 0);
+    clickOn(h, L"page:input");
+    Sleep(400);
+    if (_wgetenv(L"GITHUB_ACTIONS")) { // a setting of Windows is only changed on a machine that is thrown away
+        for (auto& [id, r] : elements(h, L"speed")) { click({ r.right - (r.right - r.left) / 6, (r.top + r.bottom) / 2 }); break; }
+        check(until([&] { SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &after, 0); return after > before; }), L"a slider changes the pointer speed in Windows: " + std::to_wstring(before) + L" to " + std::to_wstring(after));
+        SystemParametersInfoW(SPI_SETMOUSESPEED, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(before)), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    }
+    clickOn(h, L"search");
+    type(L"wallp");
+    check(until([&] { return property(h, L"result0").find(L"Wallpaper") != std::wstring::npos; }), L"search finds a setting");
+    Sleep(300);
+    screenshot(L"settings-app-search");
+    key({ VK_RETURN });
+    check(until([&] { return element(h, L"choosewallpaper") != nullptr; }), L"Enter opens the first result");
+    closeApp(h, L"VitrineSettings.exe");
+}
+static void ownApps() { textEditor(); tidy(); calculator(); tidy(); photos(); tidy(); activity(); tidy(); settingsApp(); }
+
+// Folders and Win+E open in Files, and each app can be given back to Windows.
+static void replacing() {
+    wchar_t win[MAX_PATH];
+    GetWindowsDirectoryW(win, MAX_PATH);
+    ShellExecuteW(nullptr, L"open", win, nullptr, nullptr, SW_SHOWNORMAL);
+    HWND f = nullptr;
+    check(until([&] { f = filesWindow(); return f && IsWindowVisible(f); }, 15000), L"a folder that another program opens is shown by Files");
+    if (f) { PostMessageW(f, WM_CLOSE, 0, 0); until([] { return processes(L"VitrineFiles.exe").empty(); }); }
+    f = nullptr;
+    key({ VK_LWIN, 'E' });
+    check(until([&] { f = filesWindow(); return f && IsWindowVisible(f); }, 15000), L"Win+E opens Files");
+    if (f) { PostMessageW(f, WM_CLOSE, 0, 0); until([] { return processes(L"VitrineFiles.exe").empty(); }); }
+    HWND h = openApp(L"VitrineSettings.exe", L"defaults", L"Vitrine.System");
+    if (!h) return;
+    for (auto* id : { L"replace:text", L"replace:files" }) check(clickOn(h, id), std::wstring(L"the switch is there: ") + id);
+    check(until([] { return dockId(L"vitrine.text").empty() && !dockId(L"microsoft.windows.explorer").empty(); }), L"switched off, the Windows app is back in the dock");
+    raise(L"Vitrine Dock");
+    screenshot(L"dock-windows-apps");
+    wchar_t v[600];
+    DWORD n = sizeof v;
+    check(RegGetValueW(HKEY_CURRENT_USER, L"Software\\Classes\\Directory\\shell\\open\\command", nullptr, RRF_RT_REG_SZ, nullptr, v, &n) != ERROR_SUCCESS, L"and folders open in Explorer again");
+    for (auto* id : { L"replace:text", L"replace:files" }) clickOn(h, id);
+    check(until([] { return !dockId(L"vitrine.text").empty() && !dockId(L"vitrine.files").empty() && dockId(L"microsoft.windows.explorer").empty(); }), L"switched on, ours take their places again");
+    closeApp(h, L"VitrineSettings.exe");
 }
 
 // ---- Measurements ----------------------------------------------------------------------
@@ -1137,6 +1321,7 @@ static int measure() {
 int wmain(int argc, wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc > 2 && !wcscmp(argv[1], L"--player")) return player(argv[2]);
+    if (argc > 1 && !wcscmp(argv[1], L"--idle")) { Sleep(120000); return 0; }
     bool measuring = argc > 3 && !wcscmp(argv[1], L"--measure");
     if (measuring) ++argv, --argc;
     if (argc < 3) { wprintf(L"usage: e2e <folder with Vitrine.exe> <output folder> [package.vwidget]\n"); return 2; }
@@ -1168,6 +1353,8 @@ int wmain(int argc, wchar_t** argv) {
     widgets(argc > 3 ? argv[3] : L"");
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
     tidy(); fileManager();
+    tidy(); ownApps();
+    tidy(); replacing();
     recovery();
     openAndClose();
     for (size_t i = g_minimized.size(); i-- > 0;) if (IsWindow(g_minimized[i]) && IsIconic(g_minimized[i])) ShowWindowAsync(g_minimized[i], SW_RESTORE);

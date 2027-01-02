@@ -3,6 +3,7 @@
 #pragma once
 #include <windows.h>
 #include <shellapi.h>
+#include "../ui/defaults.h"
 #include <string>
 
 namespace vt::recover {
@@ -94,7 +95,7 @@ inline bool restoreTransparency(bool announce = true) {
 }
 
 // "announce" is false where waiting for other windows could do harm: while crashing or signing out.
-inline void restoreSession(bool announce = true) { resumeEdgeDocking(); restoreTaskbar(); restoreTransparency(announce); }
+inline void restoreSession(bool announce = true) { resumeEdgeDocking(); restoreTaskbar(); defaults::restoreFolders(); restoreTransparency(announce); }
 
 inline std::wstring folder() {
     wchar_t p[1024];

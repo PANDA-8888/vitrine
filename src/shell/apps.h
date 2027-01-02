@@ -8,6 +8,8 @@ struct AppInfo {
     std::wstring id;     // AppsFolder name: an AUMID, or a path for classic shortcuts
     std::wstring name;
     std::wstring target; // lower-case executable path, when known
+    bool hidden = false; // replaced by another app, so Start leaves it out. Its windows still show in the dock.
+    std::wstring words{}; // more words that Start finds it by
 };
 
 struct OpenWindow {
@@ -23,6 +25,7 @@ public:
     void start();
     void stop();
     void loadCatalog(std::function<void()> done = {});
+    void replacementsChanged();                      // which Windows apps are replaced
     const std::vector<AppInfo>& catalog() const { return catalog_; }
     const AppInfo* find(const std::wstring& id) const;
     std::vector<OpenWindow> windows; // oldest first
@@ -43,6 +46,7 @@ public:
 
 private:
     std::wstring keyFor(HWND h);
+    void markReplaced();
     std::vector<AppInfo> catalog_;
     std::map<std::wstring, std::wstring> byTarget_;
     std::map<HWND, std::pair<DWORD, std::wstring>> keys_;

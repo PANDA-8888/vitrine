@@ -211,8 +211,8 @@ void TopBar::openMenu(const std::string& id) {
     std::wstring key;
     for (auto& w : Apps::get().windows) if (w.hwnd == h) key = w.app;
     if (id == "menu") {
-        m = { { L"About This PC", "", [] { ShellExecuteW(nullptr, L"open", L"ms-settings:about", nullptr, nullptr, SW_SHOWNORMAL); } }, MenuItem::separator(),
-              { L"Windows Settings…", "", [] { ShellExecuteW(nullptr, L"open", L"ms-settings:", nullptr, nullptr, SW_SHOWNORMAL); } },
+        m = { { L"About This PC", "", [] { Shell::get().openWindows(L"ms-settings:about"); } }, MenuItem::separator(),
+              { L"Windows Settings…", "", [] { Shell::get().openWindows(L"ms-settings:"); } },
               { L"Desktop & Dock Settings…", "", [] { openSettings(); } },
               { L"Microsoft Store…", "", [] { ShellExecuteW(nullptr, L"open", L"ms-windows-store:", nullptr, nullptr, SW_SHOWNORMAL); } }, MenuItem::separator(),
               { L"Task Manager…", "", [] { chord({ VK_CONTROL, VK_SHIFT, VK_ESCAPE }); } }, MenuItem::separator() };
@@ -222,7 +222,7 @@ void TopBar::openMenu(const std::string& id) {
     } else if (id == "app") {
         if (app) m = { { L"Hide " + appTitle_, "", [h] { Apps::minimize(h); } }, { L"Show Desktop", "", [] { chord({ VK_LWIN, 'D' }); }, true, false, L"Win+D" }, MenuItem::separator(),
                        { L"Quit " + appTitle_, "", [key] { for (auto& w : Apps::get().windows) if (w.app == key) Apps::close(w.hwnd); } } };
-        else m = { { L"Change Wallpaper…", "", [] { ShellExecuteW(nullptr, L"open", L"ms-settings:personalization-background", nullptr, nullptr, SW_SHOWNORMAL); } }, { L"Add Widgets…", "", [] { openSettings("widgets"); } } };
+        else m = { { L"Change Wallpaper…", "", [] { Shell::get().openWindows(L"ms-settings:personalization-background"); } }, { L"Add Widgets…", "", [] { openSettings("widgets"); } } };
     } else if (id == "file") {
         m = { { app ? L"New Window" : L"New Files Window", "", [key, app] { if (app) Apps::launch(key); else Shell::get().openFiles(); } }, { L"Find Files…", "", [] { Shell::get().openFiles(L"--search"); } }, MenuItem::separator(),
               { L"Save", "", send(h, { VK_CONTROL, 'S' }), app, false, L"Ctrl+S" }, { L"Print…", "", send(h, { VK_CONTROL, 'P' }), app, false, L"Ctrl+P" }, MenuItem::separator(),

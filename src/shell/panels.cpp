@@ -107,7 +107,7 @@ struct Start : Flyout {
         auto q = lower(query.text);
         while (!q.empty() && q.back() == L' ') q.pop_back();
         std::vector<std::pair<int, const AppInfo*>> hits;
-        for (auto& a : Apps::get().catalog()) { int s = q.empty() ? 0 : score(a.name, q); if (s >= 0) hits.push_back({ s, &a }); }
+        for (auto& a : Apps::get().catalog()) { if (a.hidden) continue; int s = q.empty() ? 0 : score(a.name, q); if (s < 0 && (L" " + a.words).find(L" " + q) != std::wstring::npos) s = 2; if (s >= 0) hits.push_back({ s, &a }); }
         std::stable_sort(hits.begin(), hits.end(), [](auto& a, auto& b) { return a.first < b.first; });
         for (auto& h : hits) shown.push_back(h.second);
         scroll = shownScroll = 0;
@@ -213,7 +213,7 @@ struct Controls : Flyout {
         auto& h = Hub::get();
         auto& t = theme();
         RectF r = body().inset(12);
-        auto uri = [this](const wchar_t* u) { return [this, u] { close(); ShellExecuteW(nullptr, L"open", u, nullptr, nullptr, SW_SHOWNORMAL); }; };
+        auto uri = [this](const wchar_t* u) { return [this, u] { close(); Shell::get().openWindows(u); }; };
         auto card = [&](RectF b) { ui.fillRound(b, kCard, t.highContrast ? t.surface : t.dark ? rgb(0xFFFFFF, .085f) : rgb(0xFFFFFF, .62f)); if (t.highContrast || !t.dark) ui.strokeRound(b, kCard, t.highContrast ? t.stroke : rgb(0x000000, .05f)); };
         // A round switch with its name, as in the first card.
         auto entry = [&](const std::string& id, RectF b, const std::string& icon, const std::wstring& title, const std::wstring& detail, bool on, std::function<void()> f) {
@@ -334,7 +334,7 @@ struct Calendar : Flyout {
             ui.text(std::to_wstring(d), c, today ? t.onAccent : rest ? t.dim : t.text, { .size = 13, .weight = today ? 600 : 450, .align = Align::Center, .numeric = true });
         }
         RectF foot = r.takeBottom(28);
-        ui.button("clockset", RectF::xywh(foot.cx() - 75, foot.t, 150, 28), "", L"Date & Time Settings", [this] { close(); ShellExecuteW(nullptr, L"open", L"ms-settings:dateandtime", nullptr, nullptr, SW_SHOWNORMAL); }, { .radius = 14, .filled = true, .text = 12 });
+        ui.button("clockset", RectF::xywh(foot.cx() - 75, foot.t, 150, 28), "", L"Date & Time Settings", [this] { close(); Shell::get().openWindows(L"ms-settings:dateandtime"); }, { .radius = 14, .filled = true, .text = 12 });
     }
     void onWheel(float n, float, float) override { shift += n < 0 ? 1 : -1; invalidate(); }
 };

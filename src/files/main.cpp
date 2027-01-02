@@ -1,4 +1,6 @@
 #include "files.h"
+#include "../ui/appwindow.h"
+#include "../ui/defaults.h"
 #include "../version.h"
 #include <shlwapi.h>
 
@@ -38,7 +40,7 @@ bool same(const std::wstring& a, const std::wstring& b) { return CompareStringOr
 } // namespace
 
 class FilesWindow;
-static std::unique_ptr<FilesWindow> g_window;
+static FilesWindow* g_window;
 
 // Notifies on the UI thread when the open folder changes on disk.
 class FolderWatch {
@@ -82,7 +84,7 @@ private:
     int epoch_ = 0;
 };
 
-class FilesWindow : public Window {
+class FilesWindow : public AppWindow {
 public:
     static constexpr float kSide = 208, kTabs = 44, kTool = 50, kStatus = 30, kPreview = 280, kRow = 32, kHead = 30;
     static constexpr float kCellW = 128, kCellH = 136;
@@ -111,40 +113,17 @@ public:
 
     Tab& tab() { return *tabs[current]; }
 
-    void open(const std::wstring& path, const std::wstring* query) {
+    void open() {
         auto& s = Settings::get();
         grid = s["filesView"].string() == "grid";
         preview = s.flag("filesPreview", true);
         hidden = s.flag("filesHidden", false);
         loadPlaces();
-        POINT p;
-        GetCursorPos(&p);
-        HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
-        RECT w = monitorRect(m, true);
-        float k = monitorScale(m);
-        int W = std::min<int>(static_cast<int>(1120 * k), w.right - w.left - 20), H = std::min<int>(static_cast<int>(700 * k), w.bottom - w.top - 20);
-        int x = (w.left + w.right - W) / 2, y = (w.top + w.bottom - H) / 2;
-        create({ .title = L"Files", .style = WS_OVERLAPPEDWINDOW, .exStyle = 0 }, { x, y, x + W, y + H });
-        BOOL dark = theme().dark;
-        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
-        DWM_WINDOW_CORNER_PREFERENCE round = DWMWCP_ROUND;
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof round);
-        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-        addGlass(Glass::Kind::Frosted, 0, { -40, -40, 1, 1 });
-        onSize();
+        openFrame(L"Files", L"Files", 1120, 700, 620, 400);
         initDrop();
-        newTab(path);
-        if (query) { beginSearch(); tab().query.set(*query); runSearch(); }
-        show(true);
     }
 
-    void onSize() override {
-        if (!glass) return;
-        RectF c = client(); // the glass rim and shadow lie outside the window; DWM draws the frame
-        glass->setRect({ -3 * scale, -3 * scale, (c.r + 3) * scale, (c.b + 3) * scale }, false);
-    }
     void onDpi() override { icons.clear(); asked.clear(); }
-    void onThemeChanged() override { BOOL dark = theme().dark; DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark); }
 
     // ---- Places ------------------------------------------------------------------------
 
@@ -375,6 +354,7 @@ public:
     }
     void openEntry(const Entry& e) {
         if (e.folder()) { navigate(e.path); return; }
+        if (auto own = defaults::appFor(e.extension()); !own.empty()) { openUri(own, L"\"" + e.path + L"\""); return; }
         SHELLEXECUTEINFOW x{ sizeof x };
         x.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_ASYNCOK;
         x.hwnd = hwnd;
@@ -976,55 +956,21 @@ public:
     std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) override {
         if (context_) { LRESULT r = 0; if ((m == WM_INITMENUPOPUP || m == WM_DRAWITEM || m == WM_MEASUREITEM || m == WM_MENUCHAR) && SUCCEEDED(context_->HandleMenuMsg2(m, w, l, &r))) return r; }
         switch (m) {
-        case WM_NCCALCSIZE: {
-            if (!w) return {};
-            auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(l);
-            UINT dpi = GetDpiForWindow(hwnd);
-            int bx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-            p->rgrc[0].left += bx; p->rgrc[0].right -= bx; p->rgrc[0].bottom -= bx;
-            if (IsZoomed(hwnd)) p->rgrc[0].top += bx;
-            return 0;
-        }
-        case WM_NCHITTEST: {
-            LRESULT base = DefWindowProcW(hwnd, m, w, l);
-            if (base != HTCLIENT) return base;
-            POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) };
-            ScreenToClient(hwnd, &p);
-            float x = p.x / scale, y = p.y / scale;
-            if (!IsZoomed(hwnd) && y < 5) return HTTOP;
-            auto* c = at(x, y);
-            if (c && c->id == "maximize") return HTMAXBUTTON; // shows the Windows 11 snap layouts
-            return y < 48 && !c ? HTCAPTION : HTCLIENT;
-        }
-        case WM_NCMOUSEMOVE: if (w == HTMAXBUTTON) { if (hover != "maximize") { hover = "maximize"; invalidate(); } } else if (hover == "maximize") { hover.clear(); invalidate(); } return {};
-        case WM_NCMOUSELEAVE: if (hover == "maximize") { hover.clear(); invalidate(); } return {};
-        case WM_NCLBUTTONDOWN: if (w == HTMAXBUTTON) return 0; return {};
-        case WM_NCLBUTTONUP: if (w == HTMAXBUTTON) { PostMessageW(hwnd, WM_SYSCOMMAND, IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE, 0); return 0; } return {};
-        case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = { px(620), px(400) }; return 0;
         case WM_CHAR: if (!editing && w > 32 && w != 127 && !peek) { typeAhead(static_cast<wchar_t>(w)); return 0; } return {};
         case WM_XBUTTONUP: if (GET_XBUTTON_WPARAM(w) == XBUTTON1) goBack(); else goForward(); return TRUE;
         case WM_MBUTTONUP: { auto* c = at(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale); if (c && c->id.rfind("tab", 0) == 0) closeTab(std::stoul(c->id.substr(3))); else if (c && c->id.rfind("item:", 0) == 0) { Entry e; if (statEntry(widen(c->id.substr(5)), e) && e.folder()) newTab(e.path); } return 0; }
         case WM_DEVICECHANGE: loadPlaces(); return TRUE;
-        case WM_SETTINGCHANGE: if (w == SPI_SETDESKWALLPAPER) Glass::refreshStill(); if (l && !wcscmp(reinterpret_cast<const wchar_t*>(l), L"ImmersiveColorSet")) refreshTheme(); return {};
-        case WM_ACTIVATE: return {};
-        case WM_COPYDATA: {
-            auto* d = reinterpret_cast<COPYDATASTRUCT*>(l);
-            if (d->dwData != 2 || d->cbData > 65536 || d->cbData % sizeof(wchar_t)) return FALSE;
-            std::wstring a(static_cast<const wchar_t*>(d->lpData), d->cbData / sizeof(wchar_t));
-            post([this, a] { arguments(a, true); });
-            return TRUE;
         }
-        case WM_CLOSE:
-            if (!jobs.empty() && MessageBoxW(hwnd, L"Files are still being moved or copied. Stop and close?", L"Files", MB_OKCANCEL | MB_ICONWARNING) != IDOK) return 0;
-            for (auto& [id, c] : jobCancel) *c = true;
-            Settings::get().saveNow();
-            PostQuitMessage(0);
-            return 0;
-        }
-        return {};
+        return frame(m, w, l);
+    }
+    bool mayClose() override {
+        if (!jobs.empty() && MessageBoxW(hwnd, L"Files are still being moved or copied. Stop and close?", L"Files", MB_OKCANCEL | MB_ICONWARNING) != IDOK) return false;
+        for (auto& [id, c] : jobCancel) *c = true;
+        Settings::get().saveNow();
+        return true;
     }
 
-    void arguments(const std::wstring& line, bool running);
+    void arguments(const std::wstring& line, bool running) override;
 
     // ---- Drag and drop -----------------------------------------------------------------
 
@@ -1101,24 +1047,16 @@ public:
 
 // "[folder or file]" or "--search [words]"
 void FilesWindow::arguments(const std::wstring& line, bool running) {
-    int n = 0;
-    LPWSTR* v = CommandLineToArgvW((L"x " + line).c_str(), &n);
     std::wstring path, query;
     bool find_ = false;
-    for (int i = 1; v && i < n; ++i) { std::wstring a = v[i]; if (a == L"--search") find_ = true; else if (find_) query = a; else path = a; }
-    if (v) LocalFree(v);
+    for (auto& a : splitArguments(line)) { if (a == L"--search") find_ = true; else if (find_) query = a; else path = a; }
     while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'"')) path.pop_back();
     std::wstring file;
     DWORD a = path.empty() ? 0 : GetFileAttributesW(longPath(path).c_str());
     if (!path.empty() && a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) { file = path; path = parentOf(path); }
     std::wstring start = !path.empty() ? path : find_ ? std::wstring(kThisPc) : known(FOLDERID_Profile);
-    if (!running) open(start, find_ ? &query : nullptr);
-    else {
-        newTab(start);
-        if (find_) { beginSearch(); tab().query.set(query); runSearch(); }
-        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
-        SetForegroundWindow(hwnd);
-    }
+    newTab(start);
+    if (find_) { beginSearch(); tab().query.set(query); runSearch(); }
     if (!file.empty()) refresh({ file });
 }
 
@@ -1126,38 +1064,10 @@ void FilesWindow::arguments(const std::wstring& line, bool running) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     using namespace vt;
-    std::wstring args = line;
-    Handle mutex(CreateMutexW(nullptr, TRUE, L"Local\\VitrineFiles"));
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        // The window title changes with the folder, so a property marks the window instead.
-        HWND other = nullptr;
-        for (int i = 0; i < 40 && !other; ++i) {
-            EnumWindows([](HWND h, LPARAM p) -> BOOL { if (GetPropW(h, L"VitrineFiles")) { *reinterpret_cast<HWND*>(p) = h; return FALSE; } return TRUE; }, reinterpret_cast<LPARAM>(&other));
-            if (!other) Sleep(50);
-        }
-        DWORD pid = 0;
-        DWORD_PTR r = 0;
-        GetWindowThreadProcessId(other, &pid);
-        AllowSetForegroundWindow(pid);
-        COPYDATASTRUCT d{ 2, static_cast<DWORD>(args.size() * sizeof(wchar_t)), args.data() };
-        if (other && SendMessageTimeoutW(other, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&d), SMTO_ABORTIFHUNG, 5000, &r)) return 0;
-    }
-    winrt::check_hresult(OleInitialize(nullptr));
-    SetCurrentProcessExplicitAppUserModelID(L"Vitrine.Files");
-    initUiThread();
-    try {
-        Settings::get().load();
-        theme().refresh();
-        Gfx::get().init();
-        g_window = std::make_unique<FilesWindow>();
-        g_window->arguments(args, false);
-        SetPropW(g_window->hwnd, L"VitrineFiles", g_window->hwnd);
-        MSG m;
-        while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
-    } catch (const winrt::hresult_error& e) {
-        log(L"Files failed: %08X %s", static_cast<unsigned>(e.code()), e.message().c_str());
-        MessageBoxW(nullptr, (L"Files could not start.\n\n" + std::wstring(e.message())).c_str(), L"Files", MB_OK | MB_ICONERROR);
-        TerminateProcess(GetCurrentProcess(), 1);
-    }
-    TerminateProcess(GetCurrentProcess(), 0);
+    return runApp(L"Vitrine.Files", L"Files", line, [] {
+        auto w = std::make_unique<FilesWindow>();
+        g_window = w.get();
+        w->open();
+        return w;
+    });
 }

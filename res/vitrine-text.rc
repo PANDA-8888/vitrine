@@ -1,0 +1,4 @@
+#define VT_DESCRIPTION "Text Editor"
+#define VT_ICON "text.ico"
+#define VT_UI
+#include "app.rc"

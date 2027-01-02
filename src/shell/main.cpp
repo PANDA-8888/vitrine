@@ -2,6 +2,7 @@
 #include "snapper.h"
 #include "widgets.h"
 #include "../guard/recover.h"
+#include "../ui/defaults.h"
 #include <dbt.h>
 #include <wtsapi32.h>
 
@@ -16,7 +17,7 @@ Shell& Shell::get() { static Shell* s = new Shell; return *s; }
 namespace {
 
 enum Hotkey { HkStart = 1, HkIsland, HkDock, HkBar, HkFiles };
-UINT g_quit, g_taskbarCreated;
+UINT g_quit, g_taskbarCreated, g_replaced;
 HWINEVENTHOOK g_taskbarHook;
 
 // Hidden top-level window: broadcasts do not reach message-only windows.
@@ -28,6 +29,7 @@ struct Listener : Window {
             post([] { auto& sh = Shell::get(); sh.applySettings(); sh.dock.layout(); sh.bar.layout(); });
             return 0;
         }
+        if (m == g_replaced) { post([] { Shell::get().replacementsChanged(); }); return 0; }
         switch (m) {
         case WM_HOTKEY:
             switch (w) {
@@ -99,10 +101,13 @@ void runArguments(const std::wstring& line) {
     LocalFree(v);
 }
 
+static void applyFolders();
+
 void Shell::start(bool asShell) {
     signInShell = asShell;
     g_quit = RegisterWindowMessageW(recover::kQuitMessage);
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    g_replaced = RegisterWindowMessageW(defaults::kChanged);
     g_listener = std::make_unique<Listener>();
     g_listener->create({ .title = L"VitrineListener" }, { 0, 0, 1, 1 });
     for (UINT m : { g_quit, g_taskbarCreated }) ChangeWindowMessageFilterEx(g_listener->hwnd, m, MSGFLT_ALLOW, nullptr);
@@ -116,6 +121,7 @@ void Shell::start(bool asShell) {
 
     g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     applySettings();
+    applyFolders();
     bool slides = false;
     wallpaperKey_ = wallpaperKey(slides);
     lookAtWallpaper();
@@ -172,6 +178,27 @@ void Shell::openFiles(const std::wstring& args) {
         log(L"Files could not start: %lu", GetLastError());
         ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
     }
+}
+
+// Folders open in Files while the shell runs and the user wants that.
+static void applyFolders() {
+    if (!defaults::replaces(*defaults::byKey("files"))) defaults::restoreFolders();
+    else if (!defaults::takeFolders()) log(L"another file manager opens folders, so that stays as it is");
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+
+void Shell::replacementsChanged() {
+    if (quitting) return;
+    applyFolders();
+    dock.followReplacements();
+    Apps::get().replacementsChanged();
+}
+
+void Shell::openWindows(const std::wstring& uri) {
+    AllowSetForegroundWindow(ASFW_ANY);
+    auto& ours = *defaults::byKey("settings");
+    if (defaults::replaces(ours) && defaults::ownPage(uri) && reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", defaults::path(ours).c_str(), uri.c_str(), nullptr, SW_SHOWNORMAL)) > 32) return;
+    ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void Shell::quit(int code) {

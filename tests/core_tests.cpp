@@ -1,11 +1,14 @@
+#include "../src/core/calc.h"
 #include "../src/core/lens.h"
 #include "../src/core/snap.h"
+#include "../src/core/text.h"
 #include "../src/core/widget.h"
 #include "../third_party/miniz/miniz.h"
 #include <cstdio>
 #include <fstream>
 #include <filesystem>
 #include <iterator>
+#include <random>
 
 static int failures = 0, checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -164,8 +167,64 @@ static void widgets(const char* dir) {
     std::printf("%d shipped widgets validated\n", shipped);
 }
 
+static void calculator() {
+    using namespace vt::calc;
+    auto is = [](const char* s, const char* want, bool deg = true) { auto r = evaluate(s, deg); auto got = r ? show(r.value) : r.error; ++checks; if (got != want) { ++failures; std::printf("FAIL %s gives %s, not %s\n", s, got.c_str(), want); } };
+    is("0.1+0.2", "0.3"); is("1/3", "0.333333333333333"); is("2+3*4", "14"); is("-2^2", "-4"); is("2^-1", "0.5"); is("2^3^2", "512"); is("200+10%", "220"); is("200-10%", "180");
+    is("200*10%", "20"); is("50%", "0.5"); is("100+10%*2", "100.2"); is("5!", "120"); is("sin(30)", "0.5"); is("sin(180)", "0"); is("cos(90)", "0"); is("tan(45)", "1"); is("2(3+4)", "14"); is("2pi", "6.28318530717959");
+    is("(1+2", "3"); is("7mod3", "1"); is("-7mod3", "2"); is("(-8)^(1/3)", "-2"); is("1e21+0", "1e21"); is("2.5e-12", "2.5e-12"); is("123456789*1000", "123456789000"); is("999999999999999", "999999999999999"); is("sqrt(2)^2", "2"); is("asin(1)", "90");
+    is("sin(pi/2)", "1", false); is("1000000*1000000", "1000000000000"); is("0.00001", "0.00001"); is("3-3", "0"); is("-(5)", "-5"); is("9.95*100", "995"); is("2+2*50%", "3");
+    for (auto* bad : { "", "1/0", "2+", "1..2", ")", "foo(2)", "sqrt(-1)", "1 2", "200!", "ln(0)", "tan(90)", "2)" }) CHECK(!evaluate(bad));
+    CHECK(!evaluate(std::string(5000, '(')));
+    CHECK(!evaluateBits(std::string(5000, '-'), 10));
+    CHECK(evaluateBits("FF&F0|1", 16).value == 0xF1 && evaluateBits("1<<4", 10).value == 16 && evaluateBits("~0", 10).value == -1 && evaluateBits("101+1", 2).value == 6);
+    CHECK(evaluateBits("-9", 10).value == -9 && evaluateBits("-9%4", 10).value == -1 && !evaluateBits("1/0", 10) && !evaluateBits("2", 2) && evaluateBits("FFFFFFFFFFFFFFFF", 16).value == -1 && !evaluateBits("10000000000000000", 16));
+    CHECK(showBits(-1, 16) == "FFFFFFFFFFFFFFFF" && showBits(10, 2) == "1010" && showBits(-5, 10) == "-5" && showBits(0, 8) == "0");
+}
+
+static void editor() {
+    using namespace vt::text;
+    Str s;
+    Encoding e;
+    CHECK(decode("h\xC3\xA9\xF0\x9F\x98\x80", s, e) && e == Encoding::Utf8 && s == u"h\u00e9\U0001F600" && encode(s, e) == "h\xC3\xA9\xF0\x9F\x98\x80");
+    CHECK(decode("\xEF\xBB\xBFx", s, e) && e == Encoding::Utf8Bom && encode(s, e) == "\xEF\xBB\xBFx");
+    for (auto x : { Encoding::Utf16le, Encoding::Utf16be }) { auto b = encode(u"a\u4e2d\n", x); CHECK(decode(b, s, e) && e == x && s == u"a\u4e2d\n"); }
+    for (auto* bad : { "\xC3", "\x80", "\xC0\x80", "\xE0\x80\x80", "\xED\xA0\x80", "\xF5\x80\x80\x80", "caf\xE9", "\xF0\x9F\x98" }) CHECK(!decode(bad, s, e));
+    for (auto* t : { u"a\r\nb\r\n", u"a\nb", u"a\rb\r", u"a\r\nb\nc\r", u"", u"one" }) { Str x = t; auto k = unifyEndings(x); CHECK(applyEndings(x, k) == t); CHECK(k == Ending::Mixed || x.find(u'\r') == Str::npos); }
+    Document d;
+    d.load(u"one\ntwo\n");
+    CHECK(d.lines() == 3 && d.row(1) == u"two" && d.row(2).empty() && !d.dirty());
+    d.replace(3, 3, u"a", true); d.replace(4, 4, u"b", true); d.replace(5, 5, u" ", true); d.replace(6, 6, u"c", true);
+    size_t a, b;
+    CHECK(d.undo(a, b) && d.text() == u"oneab\ntwo\n" && d.undo(a, b) && d.text() == u"one\ntwo\n" && !d.dirty() && d.redo(a, b) && d.redo(a, b) && !d.redo(a, b) && d.text() == u"oneab c\ntwo\n" && d.dirty());
+    d.markSaved(); CHECK(!d.dirty()); d.undo(a, b); CHECK(d.dirty()); d.redo(a, b); CHECK(!d.dirty());
+    auto hits = findAll(u"Cat cat concat", { u"cat", false, true });
+    CHECK(hits.size() == 2 && findAll(u"Cat cat concat", { u"cat", true, false }).size() == 2 && findAll(u"aaa", { u"aa" }).size() == 1 && findAll(u"\u00c9T\u00c9", { u"\u00e9t\u00e9" }).size() == 1);
+    d.load(u"x1x2x3"); d.replaceAll(findAll(d.text(), { u"x" }), u"yy"); CHECK(d.text() == u"yy1yy2yy3" && d.undo(a, b) && d.text() == u"x1x2x3");
+    d.load(u"ab cd\nef"); CHECK((d.word(0, 1) == 3 && d.word(5, 1) == 6 && d.word(5, -1) == 3 && d.wordAt(4) == std::pair<size_t, size_t>(3, 5)));
+    // The quick index after any edits must equal one that is built from nothing.
+    std::mt19937 r(7);
+    d.load({});
+    for (int i = 0; i < 4000; ++i) {
+        size_t n = d.size(), from = r() % (n + 1), to = std::min(n, from + (r() % 4 ? r() % 6 : r() % 9000));
+        Str in;
+        for (size_t k = r() % 50 ? r() % 8 : 9000 + r() % 3000; k-- > 0;) in += r() % 5 && in.size() < 20 ? static_cast<char16_t>('a' + r() % 20) : r() % 300 ? u'z' : u'\n';
+        int what = static_cast<int>(r() % 10);
+        if (what == 0) d.undo(a, b); else if (what == 1) d.redo(a, b); else d.replace(from, to, in, what < 5);
+        if (i % 7) continue;
+        Document f;
+        f.load(d.text());
+        bool same = f.rows() == d.rows() && f.lines() == d.lines();
+        for (size_t k = 0; same && k < f.rows(); ++k) same = f.rowStart(k) == d.rowStart(k) && f.rowIsLine(k) == d.rowIsLine(k) && f.rowEnd(k) == d.rowEnd(k);
+        CHECK(same);
+        if (!same) break;
+    }
+    while (d.undo(a, b)) {}
+    CHECK(d.text().empty() && !d.dirty());
+}
+
 int main(int argc, char** argv) {
-    json(); snapping(); lensing(); widgets(argc > 1 ? argv[1] : nullptr);
+    json(); snapping(); lensing(); widgets(argc > 1 ? argv[1] : nullptr); calculator(); editor();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

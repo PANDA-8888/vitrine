@@ -1,4 +1,5 @@
 #include "shell.h"
+#include "../ui/defaults.h"
 #include <appmodel.h>
 
 namespace vt {
@@ -79,9 +80,13 @@ void Apps::loadCatalog(std::function<void()> done) {
                 item = nullptr;
             }
         }
+        // The apps that come with Vitrine keep one name and one place in the dock, with or without a shortcut in Start.
+        out.erase(std::remove_if(out.begin(), out.end(), [](auto& a) { return defaults::byExe(a.target.empty() ? a.id : a.target) != nullptr; }), out.end());
+        for (auto& a : defaults::apps()) if (GetFileAttributesW(defaults::path(a).c_str()) != INVALID_FILE_ATTRIBUTES) out.push_back({ .id = a.id, .name = a.name, .target = lower(defaults::path(a)), .words = a.words });
         std::sort(out.begin(), out.end(), [](auto& a, auto& b) { return CompareStringOrdinal(a.name.c_str(), -1, b.name.c_str(), -1, TRUE) == CSTR_LESS_THAN; });
         post([this, done, out = std::move(out)]() mutable {
             catalog_ = std::move(out);
+            markReplaced();
             byTarget_.clear();
             for (auto& a : catalog_) if (!a.target.empty()) byTarget_.emplace(a.target, a.id);
             loaded_ = true;
@@ -93,6 +98,15 @@ void Apps::loadCatalog(std::function<void()> done) {
         });
     });
 }
+
+void Apps::markReplaced() {
+    for (auto& a : catalog_) {
+        if (auto* own = defaults::byId(a.id)) a.hidden = !defaults::replaces(*own) && strcmp(own->key, "files"); // one Calculator at a time; Files is always there
+        else if (auto* other = defaults::standIn(a.id, a.target)) a.hidden = defaults::replaces(*other) && find(other->id);
+        else a.hidden = false;
+    }
+}
+void Apps::replacementsChanged() { markReplaced(); catalogChanged(); }
 
 const AppInfo* Apps::find(const std::wstring& id) const {
     for (auto& a : catalog_) if (CompareStringOrdinal(a.id.c_str(), -1, id.c_str(), -1, TRUE) == CSTR_EQUAL) return &a;
@@ -129,7 +143,8 @@ void Apps::icon(const std::wstring& key, HWND fallback, int size, std::function<
             post([done, p] { done(p); });
             return;
         }
-        if (key.find(L":\\") == std::wstring::npos) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + key).c_str(), nullptr, __uuidof(IShellItem), item.put_void());
+        if (auto* own = defaults::byId(key)) SHCreateItemFromParsingName(defaults::path(*own).c_str(), nullptr, __uuidof(IShellItem), item.put_void());
+        if (!item && key.find(L":\\") == std::wstring::npos) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + key).c_str(), nullptr, __uuidof(IShellItem), item.put_void());
         if (!item) SHCreateItemFromParsingName(key.c_str(), nullptr, __uuidof(IShellItem), item.put_void());
         p = shellImage(item.get(), size, static_cast<SIIGBF>(SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK));
         if (!p && fallback) {
@@ -145,7 +160,8 @@ void Apps::icon(const std::wstring& key, HWND fallback, int size, std::function<
 bool Apps::launch(const std::wstring& key, HWND owner) {
     AllowSetForegroundWindow(ASFW_ANY);
     bool path = key.find(L":\\") != std::wstring::npos;
-    std::wstring target = path ? key : L"shell:AppsFolder\\" + key;
+    auto* own = defaults::byId(key);
+    std::wstring target = own ? defaults::path(*own) : path ? key : L"shell:AppsFolder\\" + key;
     SHELLEXECUTEINFOW e{ sizeof e };
     e.fMask = SEE_MASK_FLAG_LOG_USAGE | SEE_MASK_ASYNCOK;
     e.hwnd = owner;
