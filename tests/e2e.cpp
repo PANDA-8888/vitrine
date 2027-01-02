@@ -540,7 +540,7 @@ static void island() {
     check(clickOn(is, L"t5") && until([&] { return property(is, L"toggle") == L"Pause"; }), L"a timer starts from the notch");
     screenshot(L"island-timer");
     clickOn(is, L"tab:system");
-    Sleep(2600);
+    Sleep(9000); // the graphs need some history
     screenshot(L"island-system");
     if (!element(is, L"close")) { // another program's window took the focus, which closes the island
         say(L"NOTE", L"the island was closed by another window, opening it again");
@@ -635,6 +635,13 @@ static void panels() {
     if (auto e = element(bar, L"clock")) e->get_CurrentBoundingRectangle(&c);
     record(L"calendar", { m.right - 420, m.top, m.right, m.top + 580 }, 2000, [&] { click({ (c.left + c.right) / 2, (c.top + c.bottom) / 2 }); Sleep(900); click({ m.left + 300, m.bottom - 260 }); });
     until([] { return !shown(L"Calendar"); });
+    int mid = (m.left + m.right) / 2;
+    record(L"start", { mid - 480, m.bottom - 800, mid + 480, m.bottom }, 3600, [&] {
+        raise(L"Vitrine Dock"); Sleep(500);
+        clickOn(vitrine(L"Vitrine Dock"), L"start"); Sleep(1200);
+        click({ m.left + 300, m.bottom - 260 });
+    });
+    until([] { return !shown(L"Start"); });
 }
 
 // The same parts in the light appearance, for the pictures.
@@ -962,9 +969,11 @@ int wmain(int argc, wchar_t** argv) {
     if (!shown(L"Vitrine Bar")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
     HWND n = startMenu();
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
+    if (n) { ShowWindow(n, SW_MINIMIZE); Sleep(600); } // panels are easier to judge over the wallpaper
     island();
     panels();
     lightMode();
+    if (n) { ShowWindow(n, SW_RESTORE); Sleep(400); }
     widgets(argc > 3 ? argv[3] : L"");
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
     fileManager();
