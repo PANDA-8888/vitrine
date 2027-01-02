@@ -4,7 +4,7 @@ A native desktop shell for Windows 11 with the calm look and motion of a Mac: a 
 
 ### [⬇ Download the latest installer for Windows 11 x64](https://github.com/PANDA-8888/vitrine/releases/latest)
 
-Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` beside it holds the checksum.
+Get the `.exe` file under **Assets** on the release page. `SHA256SUMS.txt` beside it holds the checksum.
 
 > The installer is not code signed yet, so Windows SmartScreen may say "Windows protected your PC". Compare the checksum, then choose **More info** and **Run anyway** if you want to go on.
 
@@ -17,15 +17,15 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 ## What it does
 
 - **Dock.** Hidden until the pointer rests at the bottom edge, then it slides up and its icons grow under the pointer. Launch, switch, drag to reorder, pin or hide. Running and minimized apps each have their own marker. It can also stay visible.
-- **Menu bar.** The Windows menu, menus for the app in front, sound, network, battery, controls and the clock with its calendar.
-- **Notch.** A black notch in the middle of the bar. It shows playing media or a running timer, and grows into a panel with media, timer, system and widget pages when clicked. You choose the pages.
+- **Menu bar.** Its text floats on the wallpaper, and it becomes a frosted band over a maximized app. It has the Windows menu, menus for the app in front, sound, network, battery, controls and the clock with its calendar.
+- **Notch.** A black notch in the middle of the bar. It shows the cover and moving sound waves of playing music, a running timer, and for a moment a changed volume or a plugged-in charger. It grows into a panel with media, timer, system and widget pages when clicked. You choose the pages.
 - **Full screen.** When an app is maximized or full screen, the bar and the notch slide away. They come back when the pointer rests at the top edge.
 - **Start.** Searches and launches the apps that are really installed.
 - **Media.** Lists every Windows media session, switches between them and controls playback.
 - **Snap targets.** Drag any window to see targets and an exact preview. Drop on a target to apply it. Drop anywhere else for an ordinary move.
 - **Files.** Tabs, favorites, breadcrumbs, previews, real file operations with progress and the Recycle Bin. Search uses the Windows index and scans folders that are not indexed.
 - **Widgets.** Place, resize, configure, import, export and share. [Make your own](docs/WIDGETS.md) with JSON and images. Widgets cannot run code.
-- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Panels can be glass or solid. Everything works from the keyboard.
+- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Panels can be glass or solid. Glass turns on Windows' transparency effects while Vitrine runs, and puts them back as they were when it closes. Everything works from the keyboard.
 
 | Shortcut | Action |
 | --- | --- |

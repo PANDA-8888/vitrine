@@ -66,8 +66,8 @@ void TopBar::layout() {
 
 void TopBar::reserve() { bar_.place(Settings::get()["barMode"].string("auto") == "hide" || Edges::get().yields() ? 0 : px(kHeight)); }
 
-// Over the desktop the bar is almost clear and its text follows the wallpaper. Over an app it is
-// frosted, in the colours of the theme.
+// Over the desktop the bar has no body at all: its text floats on the wallpaper, white or black by
+// what suits the picture. Over an app it is a frosted band in the colours of the theme.
 void TopBar::surroundings() {
     if (!glass) return;
     if (luma_ < 0) {
@@ -75,15 +75,14 @@ void TopBar::surroundings() {
         RECT r = toScreen(client());
         background([this, r] {
             float v = brightness(wallpaperRegion(r));
-            post([this, v] { luma_ = v < 0 ? 0 : v; overWindow_ = !Edges::get().covered(); surroundings(); });
+            post([this, v] { luma_ = v < 0 ? 0 : v; overWindow_ = !Edges::get().underBar(); surroundings(); });
         });
     }
-    bool over = Edges::get().covered();
+    bool over = Edges::get().underBar();
     if (over == overWindow_) return;
     overWindow_ = over;
-    bool dark = luma_ < .6f;
     if (over) glass->setVeil({});
-    else glass->setVeil(dark ? rgb(0x000000, .16f + .22f * std::max(0.f, luma_)) : rgb(0xFFFFFF, .34f));
+    else glass->setVeil(rgb(0x000000, 0));
     invalidate();
 }
 
@@ -98,7 +97,14 @@ void TopBar::onLeave() { Shell::get().island.hint(false); }
 
 void TopBar::paint(Ui& ui) {
     std::optional<ThemeScope> own;
-    if (!overWindow_ && !theme().highContrast && !theme().reducedTransparency) own.emplace(luma_ < .6f);
+    if (!overWindow_ && !theme().highContrast && !theme().reducedTransparency) own.emplace(luma_ < .66f);
+    bool floating = own && luma_ < .66f;
+    // White text gets a soft shadow, which keeps it readable on light spots of the picture.
+    auto ink = [&](auto draw) {
+        static const float soft[][3] = { { 0, 1, .20f }, { 0, 1.8f, .09f }, { .9f, .7f, .09f }, { -.9f, .7f, .09f }, { 0, -.4f, .07f } };
+        if (floating) for (auto& o : soft) draw(o[0], o[1], rgb(0x000000, o[2]));
+        draw(0.f, 0.f, theme().text);
+    };
     auto& hub = Hub::get();
     auto& t = theme();
     RectF r = client().inset(10, 3);
@@ -107,9 +113,12 @@ void TopBar::paint(Ui& ui) {
         float glow = ui.ease("bar:" + id, on ? 1.f : ui.hot(id) ? .6f : 0.f, 160);
         if (glow > .01f) ui.fillRound(b, 6, alpha(t.fillPress, glow));
         RectF in = b.inset(9, 0);
-        if (id == "menu") ui.windowsMark(RectF::xywh(b.cx() - 7.5f, b.cy() - 7.5f, 15, 15), t.text);
-        else if (!icon.empty()) ui.icon(icon, text.empty() ? RectF::xywh(b.cx() - 9, b.cy() - 9, 18, 18) : in.takeLeft(17, 5), t.text, 1.9f);
-        if (!text.empty()) ui.text(text, in, t.text, { .size = 13, .weight = weight, .numeric = true });
+        RectF mark = text.empty() ? RectF::xywh(b.cx() - 9, b.cy() - 9, 18, 18) : icon.empty() ? in : in.takeLeft(17, 5);
+        ink([&](float x, float y, Color c) {
+            if (id == "menu") ui.windowsMark(RectF::xywh(b.cx() - 7.5f, b.cy() - 7.5f, 15, 15).offset(x, y), c);
+            else if (!icon.empty()) ui.icon(icon, mark.offset(x, y), c, 1.9f);
+            if (!text.empty()) ui.text(text, in.offset(x, y), c, { .size = 13, .weight = weight, .numeric = true });
+        });
         if (ui.focused(id)) ui.strokeRound(b, 6, t.focus, 2);
         Control c;
         c.id = id; c.r = RectF{ b.l, 0, b.r, kHeight }; c.name = name;
@@ -148,7 +157,7 @@ void TopBar::paint(Ui& ui) {
         ui.strokeRound(body, 3.6f, alpha(t.text, .45f), 1);
         ui.fillRound(RectF::xywh(body.r + 1, body.cy() - 2, 1.6f, 4), .8f, alpha(t.text, .5f));
         ui.fillRound(RectF::xywh(body.l + 2, body.t + 2, std::max(2.f, (body.w() - 4) * hub.battery), body.h() - 4), 2, hub.charging ? t.good : c);
-        ui.text(pct, in, t.text, { .size = 12, .weight = 400, .numeric = true });
+        ink([&](float x, float y, Color c) { ui.text(pct, in.offset(x, y), c, { .size = 12, .weight = 400, .numeric = true }); });
     }
     item("tray", r.takeRight(30, 0), "down", L"", 400, L"Notification icons").tip = L"Notification icons";
 

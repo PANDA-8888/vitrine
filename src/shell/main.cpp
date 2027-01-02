@@ -39,6 +39,7 @@ struct Listener : Window {
             }
             return 0;
         case WM_SETTINGCHANGE:
+            if (s.quitting) return 0;
             if (w == SPI_SETDESKWALLPAPER || (l && !wcscmp(reinterpret_cast<const wchar_t*>(l), L"Wallpaper"))) s.wallpaperChanged();
             else if (w == SPI_SETHIGHCONTRAST || w == SPI_SETCLIENTAREAANIMATION || (l && (!wcscmp(reinterpret_cast<const wchar_t*>(l), L"ImmersiveColorSet")))) refreshTheme();
             return 0;
@@ -47,7 +48,7 @@ struct Listener : Window {
         case WM_POWERBROADCAST: Hub::get().powerChanged(); return TRUE;
         case WM_TIMECHANGE: Hub::get().timeChanged(); return 0;
         case WM_QUERYENDSESSION: return TRUE;
-        case WM_ENDSESSION: if (w) { Settings::get().saveNow(); recover::restoreSession(); } return 0;
+        case WM_ENDSESSION: if (w) { Settings::get().saveNow(); recover::restoreSession(false); } return 0;
         case WM_COPYDATA: { // another launch passes its arguments on
             auto* d = reinterpret_cast<COPYDATASTRUCT*>(l);
             if (d->dwData != 1 || d->cbData > 8192 || d->cbData % sizeof(wchar_t)) return FALSE;
@@ -70,7 +71,7 @@ void CALLBACK taskbarShown(HWINEVENTHOOK, DWORD, HWND h, LONG object, LONG, DWOR
 }
 
 LONG WINAPI crashed(EXCEPTION_POINTERS* e) {
-    recover::restoreSession();
+    recover::restoreSession(false);
     log(L"crash %08X at %p (module base %p)", static_cast<unsigned>(e->ExceptionRecord->ExceptionCode), e->ExceptionRecord->ExceptionAddress, GetModuleHandleW(nullptr));
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -132,6 +133,16 @@ void Shell::start(bool asShell) {
 
 void Shell::applySettings() {
     if (Settings::get().flag("hideTaskbar", true)) recover::hideTaskbar(); else recover::restoreTaskbar();
+    applyTransparency();
+}
+
+// Glass panels want Windows' transparency effects. Other choices leave that switch as it was found.
+void Shell::applyTransparency() {
+    bool want = Settings::get()["panels"].string("glass") == "glass" && !theme().highContrast;
+    if (!(want ? recover::turnOnTransparency() : recover::restoreTransparency(false))) return;
+    log(L"Windows transparency effects %s", want ? L"turned on" : L"put back");
+    theme().refresh();
+    background([] { recover::announceColours(); }); // this also refreshes the shell's own windows
 }
 
 void Shell::wallpaperChanged() { wallpaper_.start(500, [this] { dock.refreshLens(); bar.layout(); Glass::refreshStill(); Gfx::get().trim(); }, false); }
@@ -173,6 +184,7 @@ void Shell::quit(int code) {
     look_.stop();
     Apps::get().stop();
     Hub::get().shutdown();
+    quitting = true;
     recover::restoreSession();
     for (Window* w : { static_cast<Window*>(&dock), static_cast<Window*>(&bar) }) { APPBARDATA a{ sizeof a, w->hwnd }; SHAppBarMessage(ABM_REMOVE, &a); }
     PostQuitMessage(code);

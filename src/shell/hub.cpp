@@ -37,9 +37,26 @@ struct AudioEvents : implements<AudioEvents, IAudioEndpointVolumeCallback, IMMNo
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) noexcept override { return S_OK; }
 };
 
+// Spotify frames its covers: plain bands at both sides and its own name below. Only the cover is wanted.
+static Pixels bareCover(const std::wstring& app, Pixels p) {
+    if (!p || lower(app).find(L"spotify") == std::wstring::npos || p->w != p->h || p->w < 64) return p;
+    int left = p->w * 33 / 300, side = p->w * 234 / 300;
+    auto at = [&](int x, int y) { return p->px[static_cast<size_t>(y) * p->w + x]; };
+    for (int y = 2; y < p->h - 2; y += 7) for (int x : { 2, left / 2, p->w - 1 - left / 2, p->w - 3 }) {
+        uint32_t a = at(x, y), b = at(2, 2);
+        for (int k = 0; k < 32; k += 8) if (std::abs(static_cast<int>(a >> k & 255) - static_cast<int>(b >> k & 255)) > 6) return p; // no frame here
+    }
+    auto out = std::make_shared<lens::Image>();
+    out->w = out->h = side;
+    out->px.resize(static_cast<size_t>(side) * side);
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) out->px[static_cast<size_t>(y) * side + x] = at(left + x, y);
+    return out;
+}
+
 struct Hub::Impl {
     com_ptr<IMMDeviceEnumerator> devices;
     com_ptr<IAudioEndpointVolume> endpoint;
+    com_ptr<IAudioMeterInformation> meter;
     com_ptr<AudioEvents> audioEvents;
 
     event_token network{};
@@ -120,11 +137,13 @@ void Hub::update() {
             if (device || !i.endpoint) {
                 if (i.endpoint) i.endpoint->UnregisterControlChangeNotify(i.audioEvents.get());
                 i.endpoint = nullptr;
+                i.meter = nullptr;
                 audioDevice.clear();
                 com_ptr<IMMDevice> d;
                 if (i.devices && SUCCEEDED(i.devices->GetDefaultAudioEndpoint(eRender, eMultimedia, d.put())) &&
                     SUCCEEDED(d->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, i.endpoint.put_void()))) {
                     i.endpoint->RegisterControlChangeNotify(i.audioEvents.get());
+                    d->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, i.meter.put_void());
                     com_ptr<IPropertyStore> ps;
                     PROPVARIANT v;
                     PropVariantInit(&v);
@@ -149,6 +168,7 @@ void Hub::update() {
         if (im.endpoint) im.endpoint->UnregisterControlChangeNotify(im.audioEvents.get());
         im.devices->UnregisterEndpointNotificationCallback(im.audioEvents.get());
         im.endpoint = nullptr;
+        im.meter = nullptr;
         im.devices = nullptr;
         im.audioEvents = nullptr;
     }
@@ -219,7 +239,7 @@ void Hub::update() {
                                 else if (auto ref = p.Thumbnail()) {
                                     auto stream = ref.OpenReadAsync().get();
                                     com_ptr<IStream> com;
-                                    if (SUCCEEDED(CreateStreamOverRandomAccessStream(static_cast<::IUnknown*>(get_abi(stream)), __uuidof(IStream), com.put_void()))) m.art = pixelsFromStream(com.get(), 256);
+                                    if (SUCCEEDED(CreateStreamOverRandomAccessStream(static_cast<::IUnknown*>(get_abi(stream)), __uuidof(IStream), com.put_void()))) m.art = bareCover(m.id, pixelsFromStream(com.get(), 256));
                                 }
                                 out.push_back(std::move(m));
                                 live.push_back(s);
@@ -317,6 +337,10 @@ void Hub::setVolume(float v) {
     if (!e) return;
     e->SetMasterVolumeLevelScalar(std::clamp(v, 0.f, 1.f), nullptr);
     if (muted && v > 0) e->SetMute(FALSE, nullptr);
+}
+float Hub::loudness() const {
+    float v = 0;
+    return impl_->meter && SUCCEEDED(impl_->meter->GetPeakValue(&v)) ? v : 0;
 }
 void Hub::setMuted(bool m) { if (impl_->endpoint) impl_->endpoint->SetMute(m, nullptr); }
 

@@ -10,6 +10,8 @@ namespace vt::recover {
 inline constexpr wchar_t kKey[] = L"Software\\Vitrine";
 inline constexpr wchar_t kTaskbarState[] = L"TaskbarState";
 inline constexpr wchar_t kEdgeDocking[] = L"EdgeDockingPaused";
+inline constexpr wchar_t kTransparency[] = L"TransparencyTurnedOn";
+inline constexpr wchar_t kPersonalize[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 inline constexpr wchar_t kPolicyKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
 inline constexpr wchar_t kReadyEvent[] = L"Local\\VitrineReady";
 inline constexpr wchar_t kQuitMessage[] = L"VitrineQuit";
@@ -67,7 +69,32 @@ inline void resumeEdgeDocking() {
     SystemParametersInfoW(SPI_SETDOCKMOVING, TRUE, nullptr, 0);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, kKey, kEdgeDocking);
 }
-inline void restoreSession() { resumeEdgeDocking(); restoreTaskbar(); }
+
+// Glass needs Windows' own "Transparency effects". Windows has no call for that switch, so this
+// writes the value that its Settings page writes and announces it in the same way. A note is kept
+// only when the switch was off, so a switch that was already on is never touched.
+inline void announceColours() {
+    DWORD_PTR r;
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"), SMTO_ABORTIFHUNG, 200, &r);
+}
+inline bool turnOnTransparency() { // true when it was off; the caller announces it
+    DWORD on = 1, one = 1, n = sizeof on;
+    RegGetValueW(HKEY_CURRENT_USER, kPersonalize, L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &on, &n);
+    if (on) return false;
+    if (RegSetKeyValueW(HKEY_CURRENT_USER, kKey, kTransparency, REG_DWORD, &one, sizeof one) != ERROR_SUCCESS) return false; // never without the way back
+    return RegSetKeyValueW(HKEY_CURRENT_USER, kPersonalize, L"EnableTransparency", REG_DWORD, &one, sizeof one) == ERROR_SUCCESS;
+}
+inline bool restoreTransparency(bool announce = true) {
+    DWORD v = 0, off = 0, n = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, kKey, kTransparency, RRF_RT_REG_DWORD, nullptr, &v, &n) != ERROR_SUCCESS) return false;
+    if (RegSetKeyValueW(HKEY_CURRENT_USER, kPersonalize, L"EnableTransparency", REG_DWORD, &off, sizeof off) != ERROR_SUCCESS) return false;
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, kKey, kTransparency);
+    if (announce) announceColours();
+    return true;
+}
+
+// "announce" is false where waiting for other windows could do harm: while crashing or signing out.
+inline void restoreSession(bool announce = true) { resumeEdgeDocking(); restoreTaskbar(); restoreTransparency(announce); }
 
 inline std::wstring folder() {
     wchar_t p[1024];

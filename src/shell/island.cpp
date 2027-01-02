@@ -18,17 +18,12 @@ struct MediaModule : Module {
     MediaModule() { id = "media"; icon = "music"; title = L"Media"; data = { "media" }; }
     float height() const override { return Hub::get().sessions.size() > 1 ? 196.f : 158.f; }
     bool busy() const override { auto* m = Hub::get().media(); return m && (m->playing || !m->title.empty()); }
-    float compactWidth() const override { return kRestW + 76; }
-    void compact(Ui& ui, RectF r) override { // the artwork and the sound stand on either side of the camera
+    float compactWidth() const override { return kRestW + 64; }
+    void compact(Ui& ui, RectF r) override { // the cover on the left; the sound bars on the right are live visuals
         auto* m = Hub::get().media();
         if (!m) return;
-        RectF a = RectF::xywh(r.l, r.cy() - 10.5f, 21, 21);
+        RectF a = RectF::xywh(r.l - 1, r.cy() - 11, 22, 22);
         if (m->art) ui.image(m->art, a, 1, 5.5f, true); else ui.icon("music", a.inset(1), theme().text);
-        for (int i = 0; i < 4; ++i) {
-            static const float tall[] = { 8, 14, 10, 6 };
-            float h = m->playing ? tall[i] : 3;
-            ui.fillRound(RectF::xywh(r.r - 19 + i * 5, r.cy() - h / 2, 2.8f, h), 1.4f, m->playing ? theme().good : theme().dim);
-        }
     }
     void expanded(Ui& ui, RectF r) override {
         auto& hub = Hub::get();
@@ -59,7 +54,9 @@ struct MediaModule : Module {
         art.b = art.t + 92;
         if (m->art) ui.image(m->art, art, 1, 14, true);
         else { ui.fillRound(art, 14, t.fill); ui.icon("music", art.inset(28), t.dim); }
-        ui.label(m->title.empty() ? m->app : m->title, r.takeTop(21), { 15, 600 });
+        RectF head = r.takeTop(21);
+        head.r -= Wave::kWide + 12; // the sound bars
+        ui.label(m->title.empty() ? m->app : m->title, head, { 15, 600 });
         ui.label(m->artist.empty() ? m->app : m->artist, r.takeTop(19, 4), { 12.5f }, t.dim);
         if (m->duration > 0) {
             RectF line = r.takeTop(16);
@@ -196,9 +193,13 @@ void Island::open() {
     compact_.visual.RelativeOffsetAdjustment({ .5f, 0, 0 });
     glass->content.Children().InsertAtTop(compact_.visual);
     attachContent(page_);
+    for (auto& w : waves_) w.create(1);
+    compact_.visual.Children().InsertAtTop(waves_[0].visual);
     // The page is laid out at its final size and centred, so growing the shape reveals it.
     content.visual.AnchorPoint({ .5f, 0 });
     content.visual.RelativeOffsetAdjustment({ .5f, 0, 0 });
+    waves_[1].visual.RelativeOffsetAdjustment({ .5f, 0, 0 });
+    page_.Children().InsertAtTop(waves_[1].visual);
     for (int i = 0; i < 2; ++i) {
         ears_[i].create();
         glass->root.Children().InsertAtTop(ears_[i].visual);
@@ -215,6 +216,7 @@ void Island::layout() {
     SetWindowPos(hwnd, HWND_TOPMOST, (m.left + m.right - w) / 2, m.top, w, h, SWP_NOACTIVATE);
     content.visual.Offset({ 0, kOver * scale, 0 });
     compact_.visual.Offset({ 0, kOver * scale, 0 });
+    for (auto& w : waves_) w.create(scale);
     for (int i = 0; i < 2; ++i) { // drawn once: a square with a quarter circle cut out of its outer corner
         ears_[i].resize(px(kEar), px(kEar));
         ears_[i].draw(scale, [&](Canvas& c) {
@@ -286,8 +288,10 @@ void Island::subscribe() {
         want.insert(m->data.begin(), m->data.end());
         if (m->id == "media") want.insert("seconds");
     }
+    want.insert({ "volume", "battery" }); // both are announced for a moment when they change
     auto old = std::move(data_); // keep shared sources running across the switch
     data_ = want.empty() ? nullptr : Hub::get().subscribe(want, [this](const std::string& p) {
+        if (p == "volume" || p == "battery") { activity(p); if (p == "volume" || !expanded_) return; }
         if (p != "seconds") paintCompact();
         if (!expanded_) return;
         if (p == "seconds" && !(Hub::get().media() && Hub::get().media()->playing)) return;
@@ -328,18 +332,124 @@ void Island::paintCompact() {
     if (!hwnd) return;
     ThemeScope black(true, true);
     auto* m = compactModule();
-    float w = m ? std::max(m->compactWidth(), kRestW) : kRestW;
+    float w = !activity_.empty() ? kRestW + 84 : m ? std::max(m->compactWidth(), kRestW) : kRestW;
     bool resized = std::fabs(w - restWidth_) > .5f;
     restWidth_ = w;
     compact_.resize(px(w), px(kRestH));
     compact_.draw(scale, [&](Canvas& c) {
         Ui ui(c, *this);
         RectF r = RectF::xywh(0, 0, w, kRestH);
-        if (m) m->compact(ui, r.inset(12, 0));
-        // The lens is barely there, as on the real thing.
-        if (!m || m->compactWidth() >= kRestW + 70) { ui.circle(r.cx(), r.cy(), 4.5f, rgb(0x0B0C10)); ui.circle(r.cx(), r.cy(), 2.6f, rgb(0x131A2E)); ui.circle(r.cx() - .9f, r.cy() - .9f, .9f, rgb(0x3A4A78, .8f)); }
+        auto& hub = Hub::get();
+        auto& t = theme();
+        RectF in = r.inset(12, 0);
+        if (activity_ == "volume") {
+            ui.icon(hub.muted ? "mute" : "volume", RectF::xywh(in.l, in.cy() - 9, 18, 18), t.text, 1.9f);
+            RectF bar = RectF::xywh(in.r - 62, in.cy() - 2.5f, 62, 5);
+            ui.fillRound(bar, 2.5f, t.fillPress);
+            float v = hub.muted ? 0 : hub.volume;
+            if (v > .01f) { bar.r = bar.l + std::max(5.f, bar.w() * v); ui.fillRound(bar, 2.5f, t.text); }
+        } else if (activity_ == "charging") {
+            ui.icon("bolt", RectF::xywh(in.l, in.cy() - 9, 18, 18), t.good, 1.9f);
+            ui.text(format(L"%.0f%%", hub.battery * 100), in, t.good, { .size = 13, .weight = 600, .align = Align::End, .numeric = true });
+        } else if (m) m->compact(ui, in);
     });
+    wave();
     if (resized) { if (!expanded_) animate(IsWindowVisible(hwnd)); Shell::get().bar.invalidate(); }
+}
+
+// ---- Live parts ------------------------------------------------------------------------
+
+void Wave::create(float scale) {
+    auto& c = Gfx::get().compositor;
+    if (!visual) { visual = c.CreateContainerVisual(); brush_ = c.CreateColorBrush(uiColor(rgb(0xFFFFFF))); }
+    scale_ = scale;
+    build();
+}
+
+void Wave::build() {
+    auto& c = Gfx::get().compositor;
+    visual.Children().RemoveAll();
+    visual.Size({ kWide * scale_, kHigh * scale_ });
+    shapes_ = c.CreateShapeVisual();
+    shapes_.Size({ kWide * scale_, kHigh * scale_ });
+    visual.Children().InsertAtTop(shapes_);
+    lines_.clear();
+    for (int i = 0; i < kBars; ++i) {
+        auto line = c.CreateLineGeometry();
+        float x = (1.5f + i * (kWide - 3) / (kBars - 1)) * scale_, y = kHigh / 2 * scale_;
+        line.Start({ x, y });
+        line.End({ x, y + .1f });
+        auto s = c.CreateSpriteShape(line);
+        s.StrokeBrush(brush_);
+        s.StrokeThickness(2.4f * scale_);
+        s.StrokeStartCap(wuc::CompositionStrokeCap::Round);
+        s.StrokeEndCap(wuc::CompositionStrokeCap::Round);
+        shapes_.Shapes().Append(s);
+        lines_.push_back(line);
+    }
+}
+
+void Wave::colour(Color c) { brush_.Color(uiColor(c)); }
+
+void Wave::level(float loud, bool still) {
+    static const float shape[kBars] = { .50f, .82f, 1, .88f, .70f, .46f };
+    for (int i = 0; i < kBars; ++i) {
+        float wild = still ? .8f : .35f + .65f * static_cast<float>(rand()) / RAND_MAX;
+        float h = std::max(.1f, (kHigh - 2.6f) * std::clamp(loud * shape[i] * wild * 1.25f, 0.f, 1.f)) * scale_ / 2;
+        float x = (1.5f + i * (kWide - 3) / (kBars - 1)) * scale_, y = kHigh / 2 * scale_;
+        if (motion()) { springTo(lines_[i], L"Start", Num2{ x, y - h }, 210, .9f); springTo(lines_[i], L"End", Num2{ x, y + h }, 210, .9f); }
+        else { lines_[i].Start({ x, y - h }); lines_[i].End({ x, y + h }); }
+    }
+}
+
+void Island::wave() {
+    auto* m = Hub::get().media();
+    auto* c = compactModule();
+    bool closed = m && activity_.empty() && c && c->id == "media", page = m && current_ == "media";
+    waves_[0].visual.IsVisible(closed);
+    waves_[1].visual.IsVisible(page);
+    waves_[0].visual.Offset({ (restWidth_ - 11 - Wave::kWide) * scale, (kRestH - Wave::kHigh) / 2 * scale, 0 });
+    float down = kTabs + 4 + (Hub::get().sessions.size() > 1 ? 38.f : 0.f);
+    waves_[1].visual.Offset({ (kWidth / 2 - 22 - Wave::kWide) * scale, (kOver + down + 2) * scale, 0 });
+    if (!m || !(closed || page)) { beat_.stop(); return; }
+    if (m->art != waveArt_ || !m->art) {
+        waveArt_ = m->art;
+        Color tone = m->art ? vividColour(m->art) : theme().good;
+        for (auto& w : waves_) w.colour(tone);
+    }
+    if (m->playing && motion()) { if (!beat_.running()) beat_.start(90, [this] { beat(); }, true, 10); return; }
+    beat_.stop();
+    loud_ = 0;
+    for (auto& w : waves_) w.level(m->playing ? .7f : 0.f, true);
+}
+
+void Island::beat() {
+    if (!visible()) return; // an app fills the screen
+    float p = Hub::get().loudness();
+    quiet_ = p > .003f ? 0 : quiet_ + 1;
+    float want = quiet_ > 12 ? .55f + .25f * std::sin(static_cast<float>(GetTickCount64() % 100000) / 430.f) : std::clamp(std::pow(p, .6f) * 1.2f, .08f, 1.f);
+    loud_ += (want - loud_) * (want > loud_ ? .8f : .45f);
+    waves_[expanded_ ? 1 : 0].level(loud_, false);
+}
+
+// What just changed is shown for a moment, as long as no panel with the same control is open.
+void Island::activity(const std::string& provider) {
+    auto& hub = Hub::get();
+    std::string now;
+    if (provider == "volume") {
+        bool changed = lastVolume_ >= 0 && hub.hasAudio && (std::fabs(hub.volume - lastVolume_) > .004f || hub.muted != lastMuted_);
+        lastVolume_ = hub.hasAudio ? hub.volume : -1;
+        lastMuted_ = hub.muted;
+        if (changed) now = "volume";
+    } else {
+        if (powerKnown_ && hub.hasBattery && hub.charging && !lastCharging_) now = "charging";
+        lastCharging_ = hub.charging;
+        powerKnown_ = true;
+    }
+    if (now.empty() || expanded_ || flyoutOpen(true)) return;
+    activity_ = now;
+    brief_.start(1700, [this] { activity_.clear(); paintCompact(); }, false);
+    paintCompact();
 }
 
 void Island::toggle(bool keyboard) {
@@ -348,6 +458,8 @@ void Island::toggle(bool keyboard) {
     Edges::get().reveal(true);
     closeMenu();
     expanded_ = true;
+    brief_.stop();
+    activity_.clear();
     if (auto* m = compactModule()) current_ = m->id;
     letThrough(false);
     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -376,6 +488,7 @@ void Island::collapse() {
 void Island::show(const std::string& id) {
     if (!find(id)) return;
     current_ = id;
+    wave();
     subscribe();
     invalidate();
     animate();

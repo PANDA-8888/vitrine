@@ -21,6 +21,7 @@
 #include <winrt/windows.foundation.h>
 #include <winrt/windows.foundation.collections.h>
 #include <winrt/windows.media.h>
+#include <winrt/windows.storage.streams.h>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -273,6 +274,30 @@ static int player(const wchar_t* title) {
     d.Type(MediaPlaybackType::Music);
     int track = 1;
     auto publish = [&, title = std::wstring(title)] { d.MusicProperties().Title(title + L" track " + std::to_wstring(track)); d.MusicProperties().Artist(L"Test artist"); d.Update(); };
+    // A cover of its own: a sun over waves, in two colourings.
+    bool warm = title[0] == L'A';
+    const int side = 300;
+    BITMAPINFOHEADER bi{ sizeof bi, side, side, 1, 32, BI_RGB };
+    BITMAPFILEHEADER bf{ 0x4D42, static_cast<DWORD>(sizeof bf + sizeof bi + side * side * 4), 0, 0, sizeof bf + sizeof bi };
+    std::vector<uint8_t> file(bf.bfSize);
+    memcpy(file.data(), &bf, sizeof bf);
+    memcpy(file.data() + sizeof bf, &bi, sizeof bi);
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        double v = y / double(side), sun = std::hypot(x - 150.0, y - 120.0), wave = std::sin(x / 34.0 + y / 9.0);
+        double rgb[3] = { warm ? 250 - 90 * v : 40 + 60 * v, warm ? 120 - 70 * v : 190 - 110 * v, warm ? 90 + 120 * v : 235 - 20 * v };
+        if (sun < 62) { rgb[0] = 255; rgb[1] = warm ? 225 : 250; rgb[2] = warm ? 150 : 255; }
+        if (v > .62 && wave > .1) for (double& k : rgb) k *= .62;
+        uint8_t* p = &file[bf.bfOffBits + (static_cast<size_t>(side - 1 - y) * side + x) * 4];
+        for (int k = 0; k < 3; ++k) p[k] = static_cast<uint8_t>(rgb[2 - k]);
+        p[3] = 255;
+    }
+    winrt::Windows::Storage::Streams::InMemoryRandomAccessStream cover;
+    winrt::Windows::Storage::Streams::DataWriter writer(cover);
+    writer.WriteBytes(file);
+    writer.StoreAsync().get();
+    writer.DetachStream();
+    cover.Seek(0);
+    d.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromStream(cover));
     publish();
     c.PlaybackStatus(MediaPlaybackStatus::Playing);
     c.ButtonPressed([&](auto&&, SystemMediaTransportControlsButtonPressedEventArgs const& a) {
@@ -291,6 +316,9 @@ static RECT workArea() { RECT r; SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0
 
 static UINT_PTR taskbarState() { APPBARDATA a{ sizeof a }; return SHAppBarMessage(ABM_GETSTATE, &a); }
 static UINT_PTR g_taskbarBefore;
+// Windows' transparency effects: on is 1, off is 0.
+static DWORD transparency() { DWORD v = 1, n = sizeof v; RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &v, &n); return v; }
+static DWORD g_transparencyBefore;
 
 static void clearDesktop() { // the test machine's own console windows would cover everything
     EnumWindows([](HWND h, LPARAM) -> BOOL { wchar_t c[64] = {}; GetClassNameW(h, c, 64); if (IsWindowVisible(h) && (!wcscmp(c, L"ConsoleWindowClass") || !wcscmp(c, L"CASCADIA_HOSTING_WINDOW_CLASS"))) ShowWindowAsync(h, SW_MINIMIZE); return TRUE; }, 0);
@@ -325,6 +353,7 @@ static void startup() {
     say(L"INFO", std::wstring(L"in front before the test: ") + c + L" \"" + t + L"\"");
     HWND taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     g_taskbarBefore = taskbarState();
+    g_transparencyBefore = transparency();
     HANDLE p = run(g_bin + L"\\Vitrine.exe", L"");
     CloseHandle(p);
     away();
@@ -621,6 +650,12 @@ static void island() {
     key({ VK_ESCAPE });
     Sleep(500);
     screenshot(L"island-compact-media");
+    record(L"music", { m.left + (m.right - m.left) / 2 - 240, m.top, m.left + (m.right - m.left) / 2 + 240, m.top + 260 }, 4600, [&] {
+        Sleep(1500);
+        click({ (b.left + b.right) / 2, (b.top + b.bottom) / 2 });
+        Sleep(1900);
+        click({ m.left + (m.right - m.left) / 2, m.bottom - 260 });
+    });
     PostMessageW(w1, WM_CLOSE, 0, 0); PostMessageW(w2, WM_CLOSE, 0, 0);
     Sleep(300);
     TerminateProcess(one, 0); TerminateProcess(two, 0);
@@ -726,7 +761,9 @@ static void recovery() {
     TerminateProcess(p, 77);
     CloseHandle(p);
     if (taskbar) check(until([&] { return IsWindowVisible(taskbar) != 0; }, 3000), L"the taskbar comes back after a crash");
+    if (!g_transparencyBefore) check(until([] { return transparency() == 0; }, 3000), L"a crash puts the transparency effects back too");
     check(until([&] { auto now = processes(L"Vitrine.exe"); return now.size() == 1 && now[0] != ids[0] && shown(L"Vitrine Bar"); }, 15000), L"the guard restarts the shell after a crash");
+    check(until([] { return transparency() == 1; }), L"and glass has its transparency effects again");
     Sleep(1500);
     HANDLE r = run(g_bin + L"\\VitrineGuard.exe", L"--restore --quiet");
     DWORD code = 99;
@@ -741,8 +778,26 @@ static void recovery() {
     BOOL dock = FALSE;
     SystemParametersInfoW(SPI_GETDOCKMOVING, 0, &dock, 0);
     check(dock != FALSE, L"Windows edge docking is restored");
+    check(until([] { return transparency() == g_transparencyBefore; }), std::wstring(L"Windows transparency effects are as they were before, ") + (g_transparencyBefore ? L"on" : L"off"));
     Sleep(800);
     screenshot(L"after-recovery");
+}
+
+// Opening and closing in the ordinary way, with the transparency effects off and then on beforehand.
+static void openAndClose() {
+    const wchar_t* key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    auto ended = [] { return processes(L"Vitrine.exe").empty() && processes(L"VitrineGuard.exe").empty(); };
+    until(ended, 15000);
+    for (DWORD before : { 0ul, 1ul }) {
+        RegSetKeyValueW(HKEY_CURRENT_USER, key, L"EnableTransparency", REG_DWORD, &before, sizeof before);
+        CloseHandle(run(g_bin + L"\\Vitrine.exe", L""));
+        bool on = until([] { return shown(L"Vitrine Bar") && transparency() == 1; }, 15000);
+        Sleep(1000);
+        tell(L"--quit");
+        bool gone = until(ended, 15000);
+        check(on && gone && transparency() == before, std::wstring(L"transparency effects that were ") + (before ? L"on" : L"off") + L" are on while it runs and " + (before ? L"on" : L"off") + L" after it closes");
+    }
+    RegSetKeyValueW(HKEY_CURRENT_USER, key, L"EnableTransparency", REG_DWORD, &g_transparencyBefore, sizeof g_transparencyBefore);
 }
 
 // ---- File manager ----------------------------------------------------------------------
@@ -996,6 +1051,7 @@ int wmain(int argc, wchar_t** argv) {
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
     tidy(); fileManager();
     recovery();
+    openAndClose();
     for (size_t i = g_minimized.size(); i-- > 0;) if (IsWindow(g_minimized[i]) && IsIconic(g_minimized[i])) ShowWindowAsync(g_minimized[i], SW_RESTORE);
     wchar_t b[100];
     swprintf(b, 100, L"%d passed, %d failed, %d skipped", g_passed, g_failed, g_skipped);

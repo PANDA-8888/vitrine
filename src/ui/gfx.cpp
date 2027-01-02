@@ -28,8 +28,8 @@ void Theme::refresh() {
     std::string mode = Settings::get()["appearance"].string("auto");
     dark = mode == "dark" || (mode != "light" && regDword(personalize, L"SystemUsesLightTheme", 0) == 0);
     std::string panels = Settings::get()["panels"].string("glass"); // "auto" follows Windows' transparency setting
-    liveBackdrop = regDword(personalize, L"EnableTransparency", 1) != 0;
-    reducedTransparency = panels == "solid" || (panels != "glass" && !liveBackdrop);
+    liveBackdrop = regDword(personalize, L"EnableTransparency", 1) != 0 && !Gfx::get().software; // without a graphics card Windows paints plain grey there
+    reducedTransparency = panels == "solid" || (panels != "glass" && !regDword(personalize, L"EnableTransparency", 1));
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
     reducedMotion = !animate || Settings::get().flag("reduceMotion", false);
@@ -101,6 +101,7 @@ void Gfx::init() {
     compositor = wuc::Compositor();
     try { loadFont(); } catch (const hresult_error& e) { fonts = nullptr; log(L"the built-in font could not be loaded: %08X", static_cast<unsigned>(e.code())); }
     createDevice();
+    if (software) theme().refresh();
     device.RenderingDeviceReplaced([this](auto&&, auto&&) { post([this] { redraw(); }); });
 }
 
@@ -115,6 +116,9 @@ void Gfx::createDevice() {
         check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr));
     }
     dxgi_ = d3d.as<IDXGIDevice3>();
+    com_ptr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC about{};
+    if (SUCCEEDED(dxgi_->GetAdapter(adapter.put())) && SUCCEEDED(adapter->GetDesc(&about)) && about.VendorId == 0x1414) software = true; // Microsoft's basic renderer
     d2dDevice_ = nullptr;
     check_hresult(d2d->CreateDevice(dxgi_.get(), d2dDevice_.put()));
     if (device) check_hresult(device.as<abi::ICompositionGraphicsDeviceInterop>()->SetRenderingDevice(d2dDevice_.get()));
@@ -495,6 +499,23 @@ float brightness(const Pixels& p) {
     size_t n = 0;
     for (size_t i = 0; i < p->px.size(); i += 37, ++n) { uint32_t c = p->px[i]; sum += (.2126 * (c >> 16 & 255) + .7152 * (c >> 8 & 255) + .0722 * (c & 255)) / 255; }
     return static_cast<float>(sum / static_cast<double>(n));
+}
+
+Color vividColour(const Pixels& p) {
+    if (!p || p->px.empty()) return rgb(0xFFFFFF);
+    double sum[3] = {}, all = 0;
+    for (size_t i = 0; i < p->px.size(); i += 7) { // colourful, bright pixels count most
+        uint32_t c = p->px[i];
+        double v[3] = { (c >> 16 & 255) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0 };
+        double most = std::max({ v[0], v[1], v[2] }), least = std::min({ v[0], v[1], v[2] }), weight = (most - least) * (most - least) * most;
+        for (int k = 0; k < 3; ++k) sum[k] += v[k] * weight;
+        all += weight;
+    }
+    if (all < p->px.size() / 7 * .004) return rgb(0xF2F2F7); // a black and white cover
+    float out[3], most = 0;
+    for (int k = 0; k < 3; ++k) { out[k] = static_cast<float>(sum[k] / all); most = std::max(most, out[k]); }
+    for (float& v : out) { v /= most; v = v + (1 - v) * .12f; } // full brightness, to glow on black
+    return { out[0], out[1], out[2], 1 };
 }
 
 // ---- Surface ---------------------------------------------------------------------------

@@ -35,6 +35,7 @@ public:
     bool yields() const { return yield_; }      // the bar's strip belongs to a maximized window
     static RECT workArea(HMONITOR m);           // where windows and widgets go: always clear of the bar
     bool covered() const { return covered_; }   // an app fills the main screen
+    bool underBar() const { return covered_ || touched_; } // an app reaches under the menu bar
     bool shown(bool top) const { return top ? bar_ : dock_; }
 private:
     struct Edge;
@@ -44,7 +45,7 @@ private:
     void watch();
     std::unique_ptr<Edge> edges_[2];
     Timer soon_, watch_, gone_[2];
-    bool bar_ = false, dock_ = false, covered_ = false, fullscreenApp_ = false, titled_ = false, game_ = false, yield_ = false;
+    bool bar_ = false, dock_ = false, covered_ = false, fullscreenApp_ = false, titled_ = false, game_ = false, yield_ = false, touched_ = false;
     bool revealed_[2]{};
     ULONGLONG until_[2]{};
     HWINEVENTHOOK hook_ = nullptr;
@@ -160,6 +161,24 @@ struct Module {
     virtual void shown(bool) {}
 };
 
+// The moving sound bars of playing music. They follow what the PC really plays. When it is silent,
+// because another device plays, they move by themselves.
+class Wave {
+public:
+    static constexpr int kBars = 6;
+    static constexpr float kWide = 23, kHigh = 17;
+    void create(float scale);
+    void colour(Color c);
+    void level(float loud, bool still); // 0 is a row of dots
+    wuc::ContainerVisual visual{ nullptr };
+private:
+    void build();
+    wuc::ShapeVisual shapes_{ nullptr };
+    std::vector<wuc::CompositionLineGeometry> lines_;
+    wuc::CompositionColorBrush brush_{ nullptr };
+    float scale_ = 1;
+};
+
 class Island : public Window {
 public:
     void open();
@@ -192,6 +211,16 @@ private:
     std::vector<std::unique_ptr<Module>> modules_;
     std::string current_;
     Surface compact_;
+    void wave();                // starts, stops and places the sound bars
+    void beat();
+    void activity(const std::string& kind);
+    Wave waves_[2];             // on the closed notch and on the media page
+    Timer beat_, brief_;
+    float loud_ = 0, lastVolume_ = -1;
+    int quiet_ = 0;
+    bool lastMuted_ = false, lastCharging_ = false, powerKnown_ = false;
+    std::string activity_;      // "volume" or "charging" for a moment after a change
+    Pixels waveArt_;
     Surface ears_[2];           // the outward curves where the notch meets the screen edge
     wuc::ContainerVisual page_{ nullptr };
     Hub::Token data_;
@@ -216,6 +245,8 @@ public:
     static Shell& get();
     void start(bool asSignInShell);
     void quit(int code = 0);
+    void applyTransparency();
+    bool quitting = false;
     void applySettings();      // after a settings change
     void wallpaperChanged();
     void openFiles(const std::wstring& args = {});

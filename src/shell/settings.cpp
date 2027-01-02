@@ -179,8 +179,9 @@ struct SettingsWindow : Window {
         choice(ui, look, L"Accent", Settings::get()["accent"].string("blue"), { { "blue", L"Blue" }, { "windows", L"Windows" } },
                [](const std::string& v) { Settings::get().set("accent", v); refreshTheme(); });
         choice(ui, look, L"Panels", Settings::get()["panels"].string("glass"), { { "glass", L"Glass" }, { "solid", L"Solid" }, { "auto", L"Windows" } },
-               [](const std::string& v) { Settings::get().set("panels", v); refreshTheme(); });
-        if (!theme().liveBackdrop && !theme().highContrast && !theme().reducedTransparency) { p.t -= 8; note(ui, p, L"Transparency effects are off in Windows, so glass shows your blurred wallpaper instead of the windows behind it.", 34); }
+               [](const std::string& v) { Settings::get().set("panels", v); Shell::get().applyTransparency(); refreshTheme(); });
+        if (!theme().liveBackdrop && !theme().highContrast && !theme().reducedTransparency) { p.t -= 8; note(ui, p, Gfx::get().software ? L"This PC draws without a graphics card, so glass shows your blurred wallpaper instead of the windows behind it." : L"Windows’ transparency effects were turned off, so glass shows your blurred wallpaper instead of the windows behind it.", 34); }
+        else if (!theme().reducedTransparency) { p.t -= 8; note(ui, p, L"Glass turns on Windows’ transparency effects. If they were off, they go back off when you quit.", 20); }
         bool start = startsAtSignIn();
         auto run = group(ui, p, 3 * kFlag);
         toggleRow(ui, run, "startup", L"Open at sign-in", L"Runs alongside Explorer. Task Manager can turn it off too.", start, [this, start] { setStartsAtSignIn(!start); invalidate(); });

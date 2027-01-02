@@ -36,6 +36,7 @@ public:
     float volume = 0;
     bool muted = false, hasAudio = false;
     std::wstring audioDevice;
+    float loudness() const; // the peak of what the default output plays right now, 0 to 1
     void setVolume(float v);
     void setMuted(bool m);
 

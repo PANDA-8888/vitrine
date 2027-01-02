@@ -152,6 +152,7 @@ Pixels pixelsFromBitmap(HBITMAP bmp);                       // 32-bit, premultip
 Pixels pixelsFromIcon(HICON icon, int size);
 Pixels pixelsFromMemory(std::string_view bytes, int maxSize = 1024);
 Pixels pixelsFromStream(IStream* s, int maxSize);
+Color vividColour(const Pixels& p); // the leading colour of a picture, bright enough for black
 Pixels shellImage(IShellItem* item, int size, SIIGBF flags = SIIGBF_RESIZETOFIT);
 
 // The part of the desktop wallpaper under `area` (virtual-screen pixels).

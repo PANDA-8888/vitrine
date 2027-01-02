@@ -132,6 +132,9 @@ void Edges::update() {
     bool t = false;
     if (!desktop) for (auto& w : Apps::get().windows) if (!w.minimized && fills(w.hwnd, t)) covered_ = true;
     titled_ = t;
+    touched_ = false; // an ordinary window that was dragged up under the bar
+    RECT strip{ m.left, m.top, m.right, m.top + Shell::get().bar.px(TopBar::kHeight) - 2 }, r{}, x{};
+    for (auto& w : Apps::get().windows) if (!w.minimized && GetWindowRect(w.hwnd, &r) && IntersectRect(&x, &r, &strip)) touched_ = true;
     if (!covered_ && fullscreenApp_ && fg && !desktop && fills(fg, t)) covered_ = true;
     QUERY_USER_NOTIFICATION_STATE q{};
     game_ = covered_ && SUCCEEDED(SHQueryUserNotificationState(&q)) && q == QUNS_RUNNING_D3D_FULL_SCREEN;

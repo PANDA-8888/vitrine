@@ -2,7 +2,7 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*-*"] # pre-releases; see "draft"
   pull_request:
   workflow_dispatch:
 permissions:
@@ -87,12 +87,15 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: results
 
-  # A tag makes a draft release. It becomes public after the file downloaded from it has passed.
+  # Every tested build of a new version waits as a draft release with its installer attached, so
+  # publishing it is one click and the download is there at once. A tag such as v1.2.0-rc1 makes a
+  # pre-release instead, which is published here.
   draft:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     needs: desktop-test
     runs-on: ubuntu-latest
     permissions: { contents: write }
+    outputs: { tag: "${{ steps.make.outputs.tag }}" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
@@ -101,15 +104,24 @@ jobs:
       - uses: actions/download-artifact@v5
         if: contains(github.ref_name, '-')
         with: { name: tests, path: dist }
-      - env: { GH_TOKEN: "${{ github.token }}" }
+      - id: make
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          version="${GITHUB_REF_NAME#v}"; notes="docs/releases/v${version%%-*}.md"
-          grep -q "\"${version%%-*}\"" src/version.h || { echo "The tag does not match src/version.h"; exit 1; }
-          gh release delete "$GITHUB_REF_NAME" --yes 2>/dev/null || true
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Vitrine $version" --notes-file "$notes"
+          version="$(sed -n 's/^#define VITRINE_VERSION "\(.*\)"$/\1/p' src/version.h)"; tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            case "$tag" in "v$version"-*) ;; *) echo "The tag does not match src/version.h"; exit 1 ;; esac
+          fi
+          state="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
+          if [ "$state" = false ] && [ "$GITHUB_REF_TYPE" != tag ]; then echo "$tag is published already"; exit 0; fi
+          [ "$state" = none ] || gh release delete "$tag" --yes
+          gh release create "$tag" dist/* --draft --target "$GITHUB_SHA" --title "Vitrine ${tag#v}" --notes-file "docs/releases/v$version.md"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+  # The file that people will download is tested once more. If it fails, it does not stay on offer.
   verify-download:
     needs: draft
+    if: needs.draft.outputs.tag
     strategy:
       matrix:
         os: [windows-11-arm, windows-2025]
@@ -123,9 +135,9 @@ jobs:
       - *skip-first-run
       - name: Download the installer from the release and test it
         shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.draft.outputs.tag }}" }
         run: |
-          gh release download $env:GITHUB_REF_NAME --dir release
+          gh release download $env:TAG --dir release
           $f = Get-Item release/*-setup.exe
           $want = (Get-Content release/SHA256SUMS.txt).Split(" ")[0]
           if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch" }
@@ -136,14 +148,21 @@ jobs:
           name: release-check-${{ matrix.os }}
           path: results
 
+  withdraw:
+    needs: [draft, verify-download]
+    if: failure() && needs.draft.outputs.tag
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", TAG: "${{ needs.draft.outputs.tag }}" }
+        run: if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then gh release delete "$TAG" --yes; fi
+
   publish:
     needs: verify-download
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
         run: |
-          case "$GITHUB_REF_NAME" in
-            *-*) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease ;;
-            *) gh release edit "$GITHUB_REF_NAME" --draft=false --latest ;;
-          esac
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
