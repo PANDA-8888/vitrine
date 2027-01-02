@@ -270,8 +270,8 @@ public:
         RectF r = client();
         page(ui, r);
         RectF top = r.takeTop(kTop);
-        ui.windowButtons(top.l + 18, top.t + 19, true, true);
-        top.l += 90; top.r -= 12;
+        ui.windowButtons(top);
+        top.l += 20; top.r -= 6;
         auto& more = ui.button("more", top.takeRight(32, 4).inset(0, 9), "more", L"", [this] {
             RECT k = toScreen(Window::find("more")->r);
             showMenu({ { L"Group by App", "", [this] { together = !together; selected.clear(); build(); }, true, together }, MenuItem::separator(), { L"Show in Files", "folder", [this] { reveal(); }, chosen() != nullptr }, { L"Open Windows Task Manager", "window", [] { openUri(L"taskmgr.exe"); } } }, { k.left, k.bottom + px(3) }, false, hwnd, ring);

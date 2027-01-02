@@ -1078,7 +1078,12 @@ static void calculator() {
         screenshot((std::wstring(L"calculator-") + name).c_str());
     }
     key({ VK_CONTROL, '1' });
-    closeApp(h, L"VitrineCalculator.exe");
+    Sleep(300);
+    RECT whole = frame(h), cross{};
+    for (auto& [id, r] : elements(h, L"closewindow")) cross = r;
+    check(cross.right > cross.left && whole.right - cross.right < 4 && cross.top - whole.top < 4, L"the close button fills the top right corner, as in Windows: " + show(cross) + L" in " + show(whole));
+    clickOn(h, L"closewindow");
+    closeApp(nullptr, L"VitrineCalculator.exe");
 }
 
 static void photos() {
@@ -1103,6 +1108,16 @@ static void activity() {
     check(until([&] { return elements(h, L"row:").size() > 8; }, 10000), L"Activity Monitor lists what runs");
     Sleep(7000);
     screenshot(L"activity");
+    check(clickOn(h, L"maximize") && until([&] { return IsZoomed(h) != 0; }), L"the maximize button fills the screen");
+    Sleep(900);
+    for (auto& [id, r] : elements(h, L"closewindow")) mouse(0, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    Sleep(500);
+    screenshot(L"activity-maximized");
+    check(clickOn(h, L"maximize") && until([&] { return IsZoomed(h) == 0; }), L"and gives the old size back");
+    check(clickOn(h, L"minimize") && until([&] { return IsIconic(h) != 0; }), L"the minimize button puts the window away");
+    ShowWindow(h, SW_RESTORE);
+    SetForegroundWindow(h);
+    Sleep(800);
     // A program of our own is ended from the list.
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);

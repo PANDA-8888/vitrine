@@ -561,9 +561,9 @@ public:
     }
     void paintTabs(Ui& ui, RectF r) {
         auto& t = theme();
-        ui.windowButtons(r.l + 18, r.t + 17, true, true);
-        r.l += 84;
-        auto& menu = ui.button("menu", r.takeRight(34, 8).inset(0, 8), "more", L"", [this] { RECT b = toScreen(Window::find("menu")->r); mainMenu({ b.left, b.bottom + px(2) }); }, { .iconSize = 17 });
+        ui.windowButtons(r);
+        r.l += 8;
+        auto& menu = ui.button("menu", r.takeRight(34, 0).inset(0, 8), "more", L"", [this] { RECT b = toScreen(Window::find("menu")->r); mainMenu({ b.left, b.bottom + px(2) }); }, { .iconSize = 17 });
         menu.name = L"Menu"; menu.tip = L"Menu";
         auto& f = ui.button("findbutton", r.takeRight(34, 0).inset(0, 8), "search", L"", [this] { if (finding) closeFind(); else find(false); }, { .iconSize = 16 });
         f.name = L"Find"; f.tip = L"Find (Ctrl+F)";
@@ -585,7 +585,7 @@ public:
             c.drag = [this, i, w](float mx, float, int phase) { // tabs can be put in another order
                 if (phase == 0) { dragTab = i; return; }
                 if (phase != 1) return;
-                size_t to = static_cast<size_t>(std::clamp((mx - 84) / (w + 4), 0.f, tabs.size() - 1.f));
+                size_t to = static_cast<size_t>(std::clamp((mx - 8) / (w + 4), 0.f, tabs.size() - 1.f));
                 if (to != dragTab) { auto held = std::move(tabs[dragTab]); tabs.erase(tabs.begin() + static_cast<std::ptrdiff_t>(dragTab)); tabs.insert(tabs.begin() + static_cast<std::ptrdiff_t>(to), std::move(held)); current = dragTab = to; invalidate(); }
             };
             ui.add(std::move(c));

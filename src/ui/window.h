@@ -59,8 +59,8 @@ public:
     float ease(const std::string& id, float to, float periodMs = 260);
     // One choice of a few, side by side, with a thumb that slides to the chosen one.
     void segments(const std::string& id, const RectF& r, const std::vector<std::pair<std::string, std::wstring>>& options, const std::string& current, std::function<void(const std::string&)> set);
-    // The round close, minimize and zoom buttons at the top left of a window.
-    void windowButtons(float x, float y, bool canMinimize, bool canZoom, const char* closeId = "closewindow");
+    // The buttons of Windows at the top right of `bar`, which gets narrower by them.
+    void windowButtons(RectF& bar, bool canResize = true, const char* closeId = "closewindow");
     void focusRing(const RectF& r, float radius);
 };
 

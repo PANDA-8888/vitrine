@@ -176,14 +176,14 @@ public:
         RectF r = client();
         page(ui, r);
         RectF top = r.takeTop(46);
-        ui.windowButtons(top.l + 18, top.t + 17, true, true);
-        auto& h = ui.button("history", top.takeRight(34, 10).inset(0, 8), "timer", L"", [this] { history = !history; scroll.set(0); invalidate(); }, { .filled = history, .iconSize = 17 });
+        ui.windowButtons(top);
+        auto& h = ui.button("history", top.takeRight(34, 4).inset(0, 8), "timer", L"", [this] { history = !history; scroll.set(0); invalidate(); }, { .filled = history, .iconSize = 17 });
         h.name = h.tip = L"History"; h.enabled = mode != "convert";
         static const std::pair<const char*, const wchar_t*> modes[] = { { "basic", L"Basic" }, { "scientific", L"Scientific" }, { "programmer", L"Programmer" }, { "convert", L"Convert" } };
         std::wstring now;
         for (auto& [id, n] : modes) if (mode == id) now = n;
         float w = Gfx::get().measure(now, { 13, 600 }) + 34;
-        RectF b = RectF::xywh(top.l + 92, top.t + 9, w, 28);
+        RectF b = RectF::xywh(top.l + 10, top.t + 9, w, 28);
         ui.button("mode", b, "", L"", [this] {
             std::vector<MenuItem> m;
             int n = 1;

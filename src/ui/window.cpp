@@ -627,29 +627,39 @@ void Ui::segments(const std::string& id, const RectF& r, const std::vector<std::
     }
 }
 
-void Ui::windowButtons(float x, float y, bool canMinimize, bool canZoom, const char* closeId) {
+// Minimize, maximize and close stand at the right and look as in every other window of Windows 11.
+void Ui::windowButtons(RectF& bar, bool canResize, const char* closeId) {
     auto& t = theme();
-    struct B { const char* id; const char* icon; const wchar_t* name; uint32_t colour; UINT cmd; bool enabled; };
-    bool zoomed = IsZoomed(win.hwnd) != 0;
-    const B all[] = { { closeId, "close", L"Close", 0xFF5F57, SC_CLOSE, true }, { "minimize", "minus", L"Minimize", 0xFEBC2E, SC_MINIMIZE, canMinimize },
-                      { "maximize", zoomed ? "minimize" : "plus", zoomed ? L"Restore" : L"Maximize", 0x28C840, static_cast<UINT>(zoomed ? SC_RESTORE : SC_MAXIMIZE), canZoom } };
-    bool any = false, front = GetActiveWindow() == win.hwnd || GetForegroundWindow() == win.hwnd;
-    for (auto& b : all) any |= win.hover == b.id || win.press == b.id;
-    for (int i = 0; i < 3; ++i) {
-        auto& b = all[i];
-        float cx = x + 6 + i * 20, cy = y + 6;
-        Color c = !b.enabled || (!front && !any) ? t.fillPress : rgb(b.colour);
-        if (win.press == b.id) c = mix(c, rgb(0x000000), .2f);
-        circle(cx, cy, 6, c);
-        if (t.highContrast) strokeRound(RectF::xywh(cx - 6, cy - 6, 12, 12), 6, t.stroke);
-        if (!b.enabled) continue;
-        if (any || t.highContrast || focused(b.id)) icon(b.icon, RectF::xywh(cx - 4.5f, cy - 4.5f, 9, 9), t.highContrast ? t.text : rgb(0x000000, .62f), 3.4f);
-        if (focused(b.id)) focusRing(RectF::xywh(cx - 6, cy - 6, 12, 12), 6);
+    const float s = win.scale, wide = 46, high = std::min(bar.h(), 48.f);
+    bool zoomed = IsZoomed(win.hwnd) != 0, front = GetActiveWindow() == win.hwnd || GetForegroundWindow() == win.hwnd;
+    auto button = [&](const char* id, const wchar_t* name, UINT cmd, auto glyph) {
+        RectF r = bar.takeRight(wide);
+        r.b = r.t + high;
+        bool close = cmd == SC_CLOSE, hot = win.hover == id || win.press == id, down = win.press == id;
+        Color c = front || hot ? t.text : t.dim;
+        if (hot) {
+            Color back = close && !t.highContrast ? rgb(0xC42B1C, down ? .9f : 1) : down ? t.fillPress : t.fill;
+            if (canResize) fill(r, back); else fillRound(r, 7, back); // Windows rounds the corner of a real window
+            if (close && !t.highContrast) c = rgb(0xFFFFFF);
+        }
+        // Lines one pixel wide that lie on whole pixels stay sharp at every scale.
+        float n = std::max(1.f, std::round(s)), mid = std::fmod(n, 2.f) / 2, half = std::round(5 * s) / s, x = (std::floor(r.cx() * s) + mid) / s, y = (std::floor(r.cy() * s) + mid) / s, w = n / s;
+        glyph(x, y, half, w, c);
+        if (focused(id)) focusRing(r.inset(3), 4);
         Control k;
-        k.id = b.id; k.r = RectF::xywh(cx - 10, cy - 11, 20, 22); k.name = b.name;
-        k.click = [h = win.hwnd, cmd = b.cmd] { PostMessageW(h, cmd == SC_CLOSE ? WM_CLOSE : WM_SYSCOMMAND, cmd == SC_CLOSE ? 0 : cmd, 0); };
+        k.id = id; k.r = r; k.name = name;
+        k.click = [h = win.hwnd, cmd] { PostMessageW(h, cmd == SC_CLOSE ? WM_CLOSE : WM_SYSCOMMAND, cmd == SC_CLOSE ? 0 : cmd, 0); };
         add(std::move(k));
-    }
+    };
+    button(closeId, L"Close", SC_CLOSE, [&](float x, float y, float h, float w, Color c) { line(x - h, y - h, x + h, y + h, c, w * 1.1f); line(x + h, y - h, x - h, y + h, c, w * 1.1f); });
+    if (!canResize) return;
+    button("maximize", zoomed ? L"Restore" : L"Maximize", zoomed ? SC_RESTORE : SC_MAXIMIZE, [&](float x, float y, float h, float w, Color c) {
+        if (!zoomed) { strokeRound(RectF{ x - h, y - h, x + h, y + h }.inset(-w / 2), 2, c, w); return; }
+        float d = std::round(2 * s) / s;
+        strokeRound(RectF{ x - h, y - h + d, x + h - d, y + h }.inset(-w / 2), 2, c, w);
+        polyline({ { x - h + 2 * d, y - h }, { x + h - d, y - h }, { x + h, y - h + d }, { x + h, y + h - 2 * d } }, c, w);
+    });
+    button("minimize", L"Minimize", SC_MINIMIZE, [&](float x, float y, float h, float w, Color c) { line(x - h, y, x + h, y, c, w); });
 }
 
 Control& Ui::slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change, std::function<void(float)> done) {

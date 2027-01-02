@@ -538,9 +538,8 @@ public:
 
     void paintSide(Ui& ui, RectF r) {
         auto& t = theme();
-        ui.windowButtons(r.l + 18, r.t + 17, true, true);
         r = r.inset(10, 0);
-        r.takeTop(50);
+        r.takeTop(12);
         auto row = [&](const Place& p, float h) {
             RectF b = r.takeTop(h, 2);
             bool on = !tab().searching && same(tab().path, p.path), target = same(dropTarget, p.path);
@@ -570,6 +569,7 @@ public:
 
     void paintTabs(Ui& ui, RectF r) {
         auto& t = theme();
+        ui.windowButtons(r);
         r = { r.l + 10, r.t + 8, r.r - 10, r.b - 2 };
         float w = std::min(190.f, (r.w() - 40) / tabs.size());
         for (size_t i = 0; i < tabs.size(); ++i) {

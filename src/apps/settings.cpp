@@ -157,15 +157,16 @@ public:
         auto& t = theme();
         RectF r = client(), nav = r.takeLeft(kNav);
         AppWindow::page(ui, r);
-        ui.windowButtons(nav.l + 18, nav.t + 19, true, true);
         nav = nav.inset(10, 0);
-        nav.t += kHead - 4;
+        nav.t += 14;
         ui.edit("search", nav.takeTop(28, 10), L"Search settings", query, L"Search", [this] { scroll.set(0); invalidate(); }, "search");
         for (auto& p : kPages) sideItem(ui, nav, std::string("page:") + p.id, p.icon, p.title, p.colour, query.text.empty() && page == p.id, [this, id = p.id] { go(id); });
         RectF foot = nav.takeBottom(40).inset(0, 5);
         ui.button("desktop", foot, "desktop", L"Desktop & Dock…", [] { openUri(moduleFolder() + L"\\Vitrine.exe", L"--settings dock"); }, { .align = Align::Start, .iconSize = 16 });
 
-        RectF head = r.takeTop(kHead).inset(24, 0);
+        RectF head = r.takeTop(kHead);
+        ui.windowButtons(head);
+        head.l += 24;
         std::wstring title = L"Results";
         if (query.text.empty()) for (auto& p : kPages) if (page == p.id) title = p.title;
         ui.label(title, head, { 16, 700 });

@@ -75,9 +75,8 @@ struct SettingsWindow : Window {
         ui.fillRound({ r.l - 40, r.t, r.r, r.b }, kCorner, alpha(t.surface, t.highContrast || t.reducedTransparency ? 1 : .93f));
         ui.unclip();
         ui.fill(RectF::xywh(r.l, r.t + 1, 1, r.h() - 2), t.stroke);
-        ui.windowButtons(nav.l + 18, nav.t + 18, true, false, "close");
         nav = nav.inset(10, 0);
-        nav.t += kHead;
+        nav.t += 16;
         for (auto& p : pages) {
             RectF b = nav.takeTop(32, 2);
             bool on = page == p.id;
@@ -94,7 +93,9 @@ struct SettingsWindow : Window {
             c.click = [this, pid = std::string(p.id)] { page = pid; scroll = shownScroll = 0; notice.clear(); invalidate(); };
             ui.add(std::move(c));
         }
-        RectF head = r.takeTop(kHead).inset(24, 0);
+        RectF head = r.takeTop(kHead), corner = { head.l, head.t + 6, head.r - 6, head.t + 38 };
+        ui.windowButtons(corner, false, "close");
+        head.l += 24;
         for (auto& p : pages) if (page == p.id) ui.label(p.title, head, { 16, 700 });
         r = r.inset(24, 0);
         r.b -= 16;

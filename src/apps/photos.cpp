@@ -370,8 +370,8 @@ public:
         page(ui, r);
         RectF top = r.takeTop(kTop);
         ui.fill(RectF::xywh(0, top.b - 1, top.w(), 1), t.stroke);
-        ui.windowButtons(top.l + 18, top.t + 18, true, true);
-        top.l += 88; top.r -= 12;
+        ui.windowButtons(top);
+        top.l += 16; top.r -= 6;
         auto tool = [&](const std::string& id, const char* icon, const wchar_t* name, std::function<void()> f) { auto& c = ui.button(id, top.takeRight(32, 2).inset(0, 8), icon, L"", std::move(f), { .iconSize = 17 }); c.name = c.tip = name; };
         if (viewing) { paintViewer(ui, top, r, tool); return; }
         tool("refresh", "restart", L"Look again", [this] { scan(); });
