@@ -26,7 +26,7 @@ This is about version 0.1.0. Later versions have not been through these tests on
 
 ## What passes
 
-2 January 2027, version 0.5.0: 165 of 165 desktop checks on the x64 server and 164 of 164 on Windows 11 on Arm, the install and uninstall checks, and the unit tests. Windows' own animation setting is off during these tests, and Vitrine's movement is on. The music player in them is a small test program that answers slowly on purpose.
+2 January 2027, version 0.5.0: 169 of 169 desktop checks on the x64 server and 168 of 168 on Windows 11 on Arm, the install and uninstall checks, and the unit tests. Windows' own animation setting is off during these tests, and Vitrine's movement is on. The music player in them is a small test program that answers slowly on purpose.
 
 - dock, bar and notch open
 - recovery guard is running
@@ -150,10 +150,12 @@ The apps in place of the Windows ones:
 - the calculator changes to Scientific: Mode
 - the calculator changes to Programmer: Mode
 - the calculator changes to Convert: Mode
+- the close button fills the top right corner, as in Windows
 - Photos shows the pictures of a folder
 - a picture opens large
 - the arrow key shows the next picture
 - Activity Monitor lists what runs
+- maximize, restore and minimize work from the buttons of the window
 - search finds one process by its number
 - it asks before it ends a program
 - Force Quit ends it
