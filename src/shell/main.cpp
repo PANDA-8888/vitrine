@@ -110,7 +110,7 @@ void Shell::start(bool asShell) {
         bool ok = RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk);
         // Other apps like Ctrl+Alt+Space too, and Start must stay reachable from the keyboard.
         if (!ok && id == HkStart) { ok = startOnS = RegisterHotKey(g_listener->hwnd, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S'); if (ok) log(L"Ctrl+Alt+Space is taken by another app, so Start uses Ctrl+Alt+S"); }
-        if (!ok) { log(L"shortcut %d is taken by another app", id); if (!takenKeys.empty()) takenKeys += L", "; takenKeys += id == HkStart ? L"Start" : id == HkIsland ? L"Island" : id == HkDock ? L"Dock" : id == HkBar ? L"Menu bar" : L"Files"; }
+        if (!ok) { log(L"shortcut %d is taken by another app", id); if (!takenKeys.empty()) takenKeys += L", "; takenKeys += id == HkStart ? L"Start" : id == HkIsland ? L"Notch" : id == HkDock ? L"Dock" : id == HkBar ? L"Menu bar" : L"Files"; }
     }
 
     g_taskbarHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, taskbarShown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
@@ -122,6 +122,9 @@ void Shell::start(bool asShell) {
     bar.open();
     dock.open();
     island.open();
+    giveFocusBack = [] { if (auto h = Apps::get().active) SetForegroundWindow(h); };
+    menuClosed = [this] { bar.invalidate(); };
+    Edges::get().start();
     Snapper::get().start();
     Widgets::get().start();
     Gfx::get().trim();
@@ -131,16 +134,7 @@ void Shell::applySettings() {
     if (Settings::get().flag("hideTaskbar", true)) recover::hideTaskbar(); else recover::restoreTaskbar();
 }
 
-void Shell::setFullscreen(bool on) {
-    if (on == fullscreen) return;
-    fullscreen = on;
-    for (Window* w : { static_cast<Window*>(&dock), static_cast<Window*>(&bar), static_cast<Window*>(&island) }) {
-        if (on) w->hide(); else ShowWindow(w->hwnd, SW_SHOWNOACTIVATE);
-    }
-    Widgets::get().visibilityChanged();
-}
-
-void Shell::wallpaperChanged() { wallpaper_.start(500, [this] { dock.refreshLens(); island.refreshLens(); Glass::refreshStill(); Gfx::get().trim(); }, false); }
+void Shell::wallpaperChanged() { wallpaper_.start(500, [this] { dock.refreshLens(); bar.layout(); Glass::refreshStill(); Gfx::get().trim(); }, false); }
 
 // Windows does not announce every picture of a slideshow, and right after the start it can still
 // name the previous one. A few early looks settle that. Later looks happen only with a slideshow.
@@ -171,6 +165,7 @@ void Shell::openFiles(const std::wstring& args) {
 
 void Shell::quit(int code) {
     Settings::get().saveNow();
+    Edges::get().stop();
     Snapper::get().stop();
     Widgets::get().stop();
     closeFlyout();

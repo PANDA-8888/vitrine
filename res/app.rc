@@ -1,6 +1,13 @@
 #include <winver.h>
 #include "../src/version.h"
-1 ICON "vitrine.ico"
+#ifndef VT_ICON
+#define VT_ICON "vitrine.ico"
+#endif
+1 ICON VT_ICON
+#ifdef VT_UI
+2 ICON "settings.ico"
+INTER RCDATA "../third_party/inter/Inter.ttf"
+#endif
 1 24 "app.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION VITRINE_VERSION_N

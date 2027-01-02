@@ -20,6 +20,8 @@ static void spring(wuc::CompositionObject& target, const wchar_t* property, V to
 void springTo(wuc::CompositionObject t, const wchar_t* p, Num2 to, float period, float damping) { spring(t, p, to, Gfx::get().compositor.CreateSpringVector2Animation(), period, damping); }
 void springTo(wuc::CompositionObject t, const wchar_t* p, Num3 to, float period, float damping) { spring(t, p, to, Gfx::get().compositor.CreateSpringVector3Animation(), period, damping); }
 
+void springTo(wuc::CompositionObject t, const wchar_t* p, float to, float period, float damping) { spring(t, p, to, Gfx::get().compositor.CreateSpringScalarAnimation(), period, damping); }
+
 void fadeTo(wuc::Visual v, float opacity, int duration) {
     if (!motion() || duration <= 0) { v.StopAnimation(L"Opacity"); v.Opacity(opacity); return; }
     auto a = Gfx::get().compositor.CreateScalarKeyFrameAnimation();
@@ -170,11 +172,11 @@ void Glass::create(Kind kind, float radius, float scale) {
     applyTheme();
 }
 
-void Glass::setRect(const RectF& r, bool animate, float damping) {
+void Glass::setRect(const RectF& r, bool animate, float damping, float period) {
     Num2 size{ r.w(), r.h() }, at{ r.l, r.t };
     if (animate && motion()) {
-        springTo(shape, L"Size", size, 62, damping);
-        springTo(shape, L"Offset", at, 62, damping);
+        springTo(shape, L"Size", size, period, damping);
+        springTo(shape, L"Offset", at, period, damping);
     } else {
         shape.StopAnimation(L"Size");
         shape.StopAnimation(L"Offset");
@@ -183,11 +185,11 @@ void Glass::setRect(const RectF& r, bool animate, float damping) {
     }
 }
 
-void Glass::setRadius(float px, bool animate) {
+void Glass::setRadius(float px, bool animate, float period) {
     radius_ = px;
     auto set = [&](wuc::CompositionRoundedRectangleGeometry& g, float r) {
         r = std::max(0.f, r); // the system rejects negative radii
-        if (animate && motion()) springTo(g, L"CornerRadius", Num2{ r, r });
+        if (animate && motion()) springTo(g, L"CornerRadius", Num2{ r, r }, period, 1);
         else { g.StopAnimation(L"CornerRadius"); g.CornerRadius({ r, r }); }
     };
     set(clip_, px);
@@ -198,20 +200,23 @@ void Glass::setRadius(float px, bool animate) {
 void Glass::applyTheme() {
     auto& c = Gfx::get().compositor;
     auto& t = theme();
-    solid_ = t.reducedTransparency || t.highContrast;
+    bool black = kind_ == Kind::Black;
+    solid_ = black || t.reducedTransparency || t.highContrast;
     bool clear = kind_ == Kind::Clear;
     bool live = t.liveBackdrop;
     still_.IsVisible(!solid_ && !live);
-    backdrop_.Brush(solid_ || !live ? nullptr : wuc::CompositionBrush(frostBrush(clear && !soft_ ? 2.f * scale_ : 14.f * scale_, clear ? 1.35f : 1.7f)));
-    float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .72f : .82f);
+    backdrop_.Brush(solid_ || !live ? nullptr : wuc::CompositionBrush(frostBrush(clear && !soft_ ? 2.f * scale_ : 26.f * scale_, clear ? 1.35f : 1.8f)));
+    float a = solid_ ? 1.f : clear ? (t.dark ? .40f : .46f) : (t.dark ? .62f : .70f);
     if (clear && !solid_ && wallpaperLuma_ >= 0) {
         // Busy or opposing wallpapers get a stronger tint so that labels keep their contrast.
         float conflict = t.dark ? wallpaperLuma_ : 1 - wallpaperLuma_;
         a = std::clamp(.26f + conflict * .5f, .28f, .70f);
     }
-    if (!clear && !solid_ && !live) a = t.dark ? .64f : .76f; // a soft still needs less tint than unknown content
+    if (!clear && !solid_ && !live) a = t.dark ? .58f : .66f; // a soft still needs less tint than unknown content
     if (clear && !solid_ && (soft_ || (covered_ && live) || wallpaperLuma_ < 0)) a = std::max(a, t.dark ? .74f : .84f); // unknown content is behind
-    tint_.Brush(c.CreateColorBrush(uiColor(alpha(solid_ ? t.surface : t.tint, a))));
+    Color tint = black && !t.highContrast ? rgb(0x000000) : solid_ ? t.surface : veil_ ? *veil_ : alpha(t.tint, a);
+    tint_.Brush(c.CreateColorBrush(uiColor(tint)));
+    rim_.IsVisible(!plain_ && (!black || t.highContrast));
     auto gradient = [&](Color from, Color mid, Color to) {
         auto g = c.CreateLinearGradientBrush();
         g.StartPoint({ .1f, 0 });
@@ -225,13 +230,13 @@ void Glass::applyTheme() {
         outerStroke_.StrokeBrush(c.CreateColorBrush(uiColor(t.stroke)));
         innerStroke_.StrokeBrush(nullptr);
     } else if (t.dark) {
-        outerStroke_.StrokeBrush(gradient(rgb(0xFFFFFF, clear ? .58f : .30f), rgb(0xFFFFFF, .10f), rgb(0xFFFFFF, clear ? .34f : .16f)));
+        outerStroke_.StrokeBrush(gradient(rgb(0xFFFFFF, clear ? .46f : .26f), rgb(0xFFFFFF, .13f), rgb(0xFFFFFF, clear ? .28f : .15f)));
         innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .13f), rgb(0xFFFFFF, 0), rgb(0xFFFFFF, .07f)) : nullptr);
     } else {
         outerStroke_.StrokeBrush(gradient(rgb(0xFFFFFF, .95f), rgb(0xFFFFFF, .40f), rgb(0xFFFFFF, .75f)));
         innerStroke_.StrokeBrush(clear ? gradient(rgb(0xFFFFFF, .35f), rgb(0xFFFFFF, .05f), rgb(0x0B1220, .06f)) : nullptr);
     }
-    shadow_.IsVisible(!t.highContrast);
+    shadow_.IsVisible(!t.highContrast && !plain_);
     if (lens_) fadeTo(lens_, usesLens() && !soft_ && !(covered_ && live) && wallpaperLuma_ >= 0 ? 1.f : 0.f);
     rebuildShadow();
     place();
@@ -243,7 +248,7 @@ void Glass::rebuildShadow() {
     auto im = std::make_shared<lens::Image>();
     im->w = im->h = n;
     im->px.resize(static_cast<size_t>(n) * n);
-    float strength = theme().dark ? .42f : .22f, sigma = 11 * scale_, drop = 5 * scale_, body = static_cast<float>(n - 2 * m);
+    float strength = theme().dark ? .48f : .26f, sigma = 11 * scale_, drop = 6 * scale_, body = static_cast<float>(n - 2 * m);
     for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         float nx, ny;
         float in = lens::roundedDistance(x + .5f - m, y + .5f - m, body, body, radius_, nx, ny);
@@ -261,6 +266,8 @@ void Glass::rebuildShadow() {
     grid.SetInsets(static_cast<float>(m + core));
     shadow_.Brush(grid);
 }
+
+void Glass::fadeShadow(float opacity, int duration) { fadeTo(shadow_, opacity, duration); }
 
 void Glass::updateLens(const RECT& screen) {
     if (!usesLens()) return;

@@ -27,7 +27,7 @@ void Theme::refresh() {
     const wchar_t* personalize = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
     std::string mode = Settings::get()["appearance"].string("auto");
     dark = mode == "dark" || (mode != "light" && regDword(personalize, L"SystemUsesLightTheme", 0) == 0);
-    std::string panels = Settings::get()["panels"].string("auto"); // auto follows Windows; glass and solid are the user's own choice
+    std::string panels = Settings::get()["panels"].string("glass"); // "auto" follows Windows' transparency setting
     liveBackdrop = regDword(personalize, L"EnableTransparency", 1) != 0;
     reducedTransparency = panels == "solid" || (panels != "glass" && !liveBackdrop);
     BOOL animate = TRUE;
@@ -36,6 +36,18 @@ void Theme::refresh() {
     HIGHCONTRASTW hc{ sizeof hc };
     highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
 
+    windowsAccent = Settings::get()["accent"].string() == "windows";
+    if (windowsAccent) try {
+        using Kind = Windows::UI::ViewManagement::UIColorType;
+        Windows::UI::ViewManagement::UISettings ui;
+        auto get = [&](Kind k) { auto a = ui.GetColorValue(k); return Color{ a.R / 255.f, a.G / 255.f, a.B / 255.f, 1 }; };
+        winAccentDark_ = get(Kind::AccentLight2);
+        winAccentLight_ = get(Kind::AccentDark1);
+    } catch (const hresult_error&) { windowsAccent = false; }
+    colour(dark);
+}
+
+void Theme::colour(bool darkMode) {
     if (highContrast) {
         text = sys(COLOR_WINDOWTEXT);
         dim = text;
@@ -49,22 +61,29 @@ void Theme::refresh() {
         dark = surface.r + surface.g + surface.b < 1.5f;
         return;
     }
-    try {
-        Windows::UI::ViewManagement::UISettings ui;
-        auto a = ui.GetColorValue(dark ? Windows::UI::ViewManagement::UIColorType::AccentLight2 : Windows::UI::ViewManagement::UIColorType::AccentDark1);
-        accent = { a.R / 255.f, a.G / 255.f, a.B / 255.f, 1 };
-    } catch (const hresult_error&) { accent = dark ? rgb(0x7CC4FF) : rgb(0x0A5FB4); }
+    dark = darkMode;
+    onAccent = rgb(0xFFFFFF);
     if (dark) {
-        text = rgb(0xF4F6FA); dim = rgb(0xF4F6FA, .68f); onAccent = rgb(0x0B1016);
-        good = rgb(0x6BE3A2); warn = rgb(0xFFC65C); bad = rgb(0xFF8A80);
-        fill = rgb(0xFFFFFF, .09f); fillHover = rgb(0xFFFFFF, .15f); fillPress = rgb(0xFFFFFF, .22f);
-        stroke = rgb(0xFFFFFF, .14f); surface = rgb(0x1B1E25); surfaceAlt = rgb(0x242832); tint = rgb(0x14171E); focus = rgb(0xFFFFFF, .95f);
+        text = rgb(0xFFFFFF, .92f); dim = rgb(0xEBEBF5, .62f); accent = rgb(0x0A78FF);
+        good = rgb(0x30D158); warn = rgb(0xFF9F0A); bad = rgb(0xFF453A);
+        fill = rgb(0xFFFFFF, .09f); fillHover = rgb(0xFFFFFF, .14f); fillPress = rgb(0xFFFFFF, .20f);
+        stroke = rgb(0xFFFFFF, .12f); surface = rgb(0x1E1E20); surfaceAlt = rgb(0x2C2C2E); tint = rgb(0x1C1C1F); focus = rgb(0x6CB2FF);
+        if (windowsAccent) { accent = winAccentDark_; onAccent = rgb(0x0B1016); }
     } else {
-        text = rgb(0x12151C); dim = rgb(0x12151C, .66f); onAccent = rgb(0xFFFFFF);
-        good = rgb(0x12724A); warn = rgb(0x8A5300); bad = rgb(0xB3261E);
-        fill = rgb(0x0B1220, .06f); fillHover = rgb(0x0B1220, .11f); fillPress = rgb(0x0B1220, .17f);
-        stroke = rgb(0x0B1220, .13f); surface = rgb(0xF3F5F9); surfaceAlt = rgb(0xFFFFFF); tint = rgb(0xF6F8FC); focus = rgb(0x12151C, .95f);
+        text = rgb(0x1D1D1F); dim = rgb(0x3C3C43, .74f); accent = rgb(0x0069E0);
+        good = rgb(0x248A3D); warn = rgb(0xB25000); bad = rgb(0xD70015);
+        fill = rgb(0x000000, .055f); fillHover = rgb(0x000000, .09f); fillPress = rgb(0x000000, .14f);
+        stroke = rgb(0x000000, .11f); surface = rgb(0xF2F2F5); surfaceAlt = rgb(0xFFFFFF); tint = rgb(0xF6F6F8); focus = rgb(0x0069E0, .85f);
+        if (windowsAccent) accent = winAccentLight_;
     }
+}
+
+ThemeScope::ThemeScope(bool dark, bool black) : saved(theme()) {
+    auto& t = theme();
+    t.colour(dark);
+    if (!black || t.highContrast) return;
+    t.surface = t.tint = rgb(0x000000);
+    t.fill = rgb(0xFFFFFF, .12f); t.fillHover = rgb(0xFFFFFF, .18f); t.fillPress = rgb(0xFFFFFF, .26f);
 }
 
 // ---- Devices ---------------------------------------------------------------------------
@@ -80,6 +99,7 @@ void Gfx::init() {
     auto round = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
     check_hresult(d2d->CreateStrokeStyle(round, nullptr, 0, roundStroke.put()));
     compositor = wuc::Compositor();
+    try { loadFont(); } catch (const hresult_error& e) { fonts = nullptr; log(L"the built-in font could not be loaded: %08X", static_cast<unsigned>(e.code())); }
     createDevice();
     device.RenderingDeviceReplaced([this](auto&&, auto&&) { post([this] { redraw(); }); });
 }
@@ -121,13 +141,33 @@ IWICImagingFactory* Gfx::wic() {
 
 // ---- Text ------------------------------------------------------------------------------
 
+void Gfx::loadFont() {
+    HRSRC r = FindResourceW(nullptr, L"INTER", MAKEINTRESOURCEW(10)); // RCDATA
+    HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+    if (!g) return;
+    auto f = dwrite.as<IDWriteFactory5>();
+    com_ptr<IDWriteInMemoryFontFileLoader> loader;
+    com_ptr<IDWriteFontFile> file;
+    com_ptr<IDWriteFontSetBuilder1> builder;
+    com_ptr<IDWriteFontSet> set;
+    check_hresult(f->CreateInMemoryFontFileLoader(loader.put()));
+    check_hresult(f->RegisterFontFileLoader(loader.get()));
+    // The bytes stay mapped for the life of the process. Naming an owner keeps DirectWrite from copying them.
+    check_hresult(loader->CreateInMemoryFontFileReference(f.get(), LockResource(g), SizeofResource(nullptr, r), d2d.get(), file.put()));
+    check_hresult(f->CreateFontSetBuilder(builder.put()));
+    check_hresult(builder->AddFontFile(file.get()));
+    check_hresult(builder->CreateFontSet(set.put()));
+    check_hresult(f->CreateFontCollectionFromFontSet(set.get(), fonts.put()));
+}
+
 IDWriteTextFormat* Gfx::textFormat(const TextStyle& s) {
     auto key = std::make_tuple(static_cast<int>(s.size * 4), s.weight, static_cast<int>(s.align), static_cast<int>(s.vertical), s.wrap ? 1 : 0);
     auto& f = formats_[key];
     if (!f) {
         // One family, tuned by size: tighter and heavier when large, open when small.
         const wchar_t* family = s.size >= 20 ? L"Segoe UI Variable Display" : s.size <= 11 ? L"Segoe UI Variable Small" : L"Segoe UI Variable Text";
-        check_hresult(dwrite->CreateTextFormat(family, nullptr, static_cast<DWRITE_FONT_WEIGHT>(s.weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        if (fonts) family = L"Inter";
+        check_hresult(dwrite->CreateTextFormat(family, fonts.get(), static_cast<DWRITE_FONT_WEIGHT>(s.weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                                s.size, L"", f.put()));
         f->SetTextAlignment(s.align == Align::Center ? DWRITE_TEXT_ALIGNMENT_CENTER : s.align == Align::End ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
         f->SetParagraphAlignment(s.vertical == Align::Center ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : s.vertical == Align::End ? DWRITE_PARAGRAPH_ALIGNMENT_FAR : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
@@ -165,9 +205,11 @@ float Gfx::measure(std::wstring_view text, const TextStyle& s) {
 // R = rounded rectangle (x y w h r). A leading '!' means filled.
 
 static const std::map<std::string, const char*> kIcons = {
-    { "logo", "!M4 5 L10.2 5 L12 9.5 L13.8 5 L20 5 L13.4 19 L10.6 19 Z" },
+    { "windows", "!R3.2 3.2 8.2 8.2 .7 R12.6 3.2 8.2 8.2 .7 R3.2 12.6 8.2 8.2 .7 R12.6 12.6 8.2 8.2 .7" },
+    { "logo", "!R3.2 3.2 8.2 8.2 .7 R12.6 3.2 8.2 8.2 .7 R3.2 12.6 8.2 8.2 .7 R12.6 12.6 8.2 8.2 .7" }, // the name that older widgets use
+    { "switches", "R3.5 4.5 17 6.4 3.2 O7 7.7 1.2 R3.5 13.1 17 6.4 3.2 O17 16.3 1.2" },
     { "search", "O10.5 10.5 6 M15 15 L20 20" },
-    { "settings", "M4 7 L13 7 M19 7 L20 7 O16 7 2.6 M4 17 L5 17 M11 17 L20 17 O8 17 2.6" },
+    { "settings", "M10.13 5.25 L10.44 2.93 L13.56 2.93 L13.87 5.25 L15.45 5.91 L17.31 4.49 L19.51 6.69 L18.09 8.55 L18.75 10.13 L21.07 10.44 L21.07 13.56 L18.75 13.87 L18.09 15.45 L19.51 17.31 L17.31 19.51 L15.45 18.09 L13.87 18.75 L13.56 21.07 L10.44 21.07 L10.13 18.75 L8.55 18.09 L6.69 19.51 L4.49 17.31 L5.91 15.45 L5.25 13.87 L2.93 13.56 L2.93 10.44 L5.25 10.13 L5.91 8.55 L4.49 6.69 L6.69 4.49 L8.55 5.91 Z O12 12 3" },
     { "close", "M6 6 L18 18 M18 6 L6 18" }, { "minimize", "M6 12 L18 12" }, { "maximize", "R6 6 12 12 2.5" },
     { "restore", "R5 8.5 10.5 10.5 2 M9 5.5 L16.5 5.5 C17.9 5.5 18.5 6.1 18.5 7.5 L18.5 15" },
     { "back", "M14.5 5.5 L8 12 L14.5 18.5" }, { "forward", "M9.5 5.5 L16 12 L9.5 18.5" },
@@ -270,6 +312,21 @@ ID2D1PathGeometry* Gfx::icon(const std::string& name) {
     return g.get();
 }
 
+ID2D1PathGeometry* Gfx::squircle() {
+    if (squircle_) return squircle_.get();
+    com_ptr<ID2D1GeometrySink> s;
+    check_hresult(d2d->CreatePathGeometry(squircle_.put()));
+    check_hresult(squircle_->Open(s.put()));
+    for (int i = 0; i < 128; ++i) { // a superellipse: its curvature has no sudden start, unlike a rounded rectangle
+        float a = i * 6.2831853f / 128, c = std::cos(a), n = std::sin(a);
+        D2D1_POINT_2F p{ 12 + 12 * std::copysign(std::pow(std::fabs(c), .4f), c), 12 + 12 * std::copysign(std::pow(std::fabs(n), .4f), n) };
+        if (i) s->AddLine(p); else s->BeginFigure(p, D2D1_FIGURE_BEGIN_FILLED);
+    }
+    s->EndFigure(D2D1_FIGURE_END_CLOSED);
+    check_hresult(s->Close());
+    return squircle_.get();
+}
+
 // ---- Canvas ----------------------------------------------------------------------------
 
 ID2D1SolidColorBrush* Canvas::brush(Color c) {
@@ -356,6 +413,88 @@ void Canvas::image(const Pixels& p, const RectF& r, float opacity, float radius,
         auto dr = d.d2d();
         dc->DrawBitmap(b.get(), &dr, opacity, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     }
+}
+
+static com_ptr<ID2D1LinearGradientBrush> vertical(ID2D1DeviceContext* dc, float t, float b, Color top, Color bottom) {
+    D2D1_GRADIENT_STOP stops[] = { { 0, top }, { 1, bottom } };
+    com_ptr<ID2D1GradientStopCollection> c;
+    com_ptr<ID2D1LinearGradientBrush> g;
+    check_hresult(dc->CreateGradientStopCollection(stops, 2, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP, c.put()));
+    check_hresult(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({ 0, t }, { 0, b }), c.get(), g.put()));
+    return g;
+}
+
+void Canvas::gradientRound(const RectF& r, float radius, Color top, Color bottom) { dc->FillRoundedRectangle(D2D1::RoundedRect(r.d2d(), radius, radius), vertical(dc, r.t, r.b, top, bottom).get()); }
+
+struct InSquircle { // draws in squircle units: 24 across
+    ID2D1DeviceContext* dc;
+    D2D1_MATRIX_3X2_F old;
+    InSquircle(ID2D1DeviceContext* d, const RectF& r) : dc(d) {
+        dc->GetTransform(&old);
+        dc->SetTransform(D2D1::Matrix3x2F::Scale(r.w() / 24, r.h() / 24) * D2D1::Matrix3x2F::Translation(r.l, r.t) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old));
+    }
+    ~InSquircle() { dc->SetTransform(old); }
+};
+
+void Canvas::squircle(const RectF& r, Color top, Color bottom) {
+    InSquircle in(dc, r);
+    dc->FillGeometry(Gfx::get().squircle(), vertical(dc, 0, 24, top, bottom).get());
+}
+
+void Canvas::windowsMark(const RectF& r, std::optional<Color> flat) {
+    float gap = r.w() * .07f, s = (r.w() - gap) / 2;
+    auto blue = vertical(dc, r.t, r.b, rgb(0x35B8FF), rgb(0x0067D6));
+    for (int i = 0; i < 4; ++i) {
+        RectF p = RectF::xywh(r.l + (i % 2) * (s + gap), r.t + (i / 2) * (s + gap), s, s);
+        dc->FillRoundedRectangle(D2D1::RoundedRect(p.d2d(), s * .09f, s * .09f), flat ? static_cast<ID2D1Brush*>(brush(*flat)) : blue.get());
+    }
+}
+
+void Canvas::appIcon(const Pixels& p, const RectF& area) {
+    if (!p || p->w <= 0 || p->h <= 0) return;
+    if (!Settings::get().flag("plates", true)) { image(p, area); return; }
+    // How the picture fills its square decides how it meets the plate.
+    int l = p->w, t = p->h, r = -1, b = -1;
+    double solid = 0, sum[3]{}, edge[3]{}, edges = 0;
+    auto at = [&](int x, int y) { return p->px[static_cast<size_t>(y) * p->w + x]; };
+    for (int y = 0; y < p->h; ++y) for (int x = 0; x < p->w; ++x) {
+        uint32_t c = at(x, y);
+        if (c >> 24 < 128) continue;
+        l = std::min(l, x); r = std::max(r, x); t = std::min(t, y); b = std::max(b, y);
+        ++solid;
+        for (int k = 0; k < 3; ++k) sum[k] += (c >> (16 - 8 * k) & 255) / 255.0;
+    }
+    if (r < l) { image(p, area); return; }
+    float w = static_cast<float>(r - l + 1), h = static_cast<float>(b - t + 1);
+    bool full = solid / (w * h) > .9 && std::fabs(w - h) < .06f * w && w > p->w * .6f;
+    if (full) for (int i = 0; i < static_cast<int>(w); ++i) for (int y : { t + 1, b - 1 }) { // the colour along the rim fills what the outline leaves open
+        uint32_t c = at(l + i, std::clamp(y, 0, p->h - 1));
+        if (c >> 24 < 250) continue;
+        for (int k = 0; k < 3; ++k) edge[k] += (c >> (16 - 8 * k) & 255) / 255.0;
+        ++edges;
+    }
+    double red = sum[0] / solid, green = sum[1] / solid, blue = sum[2] / solid;
+    bool pale = .2126 * red + .7152 * green + .0722 * blue > .84 && std::max({ red, green, blue }) - std::min({ red, green, blue }) < .12;
+    RectF plate = area.inset(area.w() * .035f);
+    for (int i = 3; i > 0; --i) squircle(plate.inset(-.4f * i).offset(0, .5f * i), rgb(0x000000, .05f), rgb(0x000000, .09f));
+    Color top = pale ? rgb(0x4A4A4E) : rgb(0xFFFFFF), bottom = pale ? rgb(0x1F1F22) : rgb(0xE6E6EA);
+    if (full && edges) top = bottom = { static_cast<float>(edge[0] / edges), static_cast<float>(edge[1] / edges), static_cast<float>(edge[2] / edges), 1 };
+    squircle(plate, top, bottom);
+    float s = full ? plate.w() * 1.01f / std::min(w, h) : plate.w() * (solid / (w * h) > .72 ? .66f : .72f) / std::max(w, h);
+    RectF d = RectF::xywh(plate.cx() - (l + w / 2) * s, plate.cy() - (t + h / 2) * s, p->w * s, p->h * s);
+    if (!full) { image(p, d); return; }
+    D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Scale(plate.w() / 24, plate.h() / 24) * D2D1::Matrix3x2F::Translation(plate.l, plate.t);
+    dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), Gfx::get().squircle(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, m), nullptr);
+    image(p, d);
+    dc->PopLayer();
+}
+
+float brightness(const Pixels& p) {
+    if (!p || p->px.empty()) return -1;
+    double sum = 0;
+    size_t n = 0;
+    for (size_t i = 0; i < p->px.size(); i += 37, ++n) { uint32_t c = p->px[i]; sum += (.2126 * (c >> 16 & 255) + .7152 * (c >> 8 & 255) + .0722 * (c & 255)) / 255; }
+    return static_cast<float>(sum / static_cast<double>(n));
 }
 
 // ---- Surface ---------------------------------------------------------------------------

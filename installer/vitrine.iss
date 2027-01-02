@@ -40,6 +40,7 @@ Source: "{#Bin}\VitrineGuard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Bin}\widgets\*"; DestDir: "{app}\widgets"; Flags: ignoreversion recursesubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\third_party\miniz\LICENSE"; DestDir: "{app}"; DestName: "miniz-LICENSE.txt"; Flags: ignoreversion
+Source: "..\third_party\inter\OFL.txt"; DestDir: "{app}"; DestName: "Inter-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Vitrine"; Filename: "{app}\Vitrine.exe"

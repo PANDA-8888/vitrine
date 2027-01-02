@@ -123,6 +123,35 @@ void Window::invalidate() {
     post([this, alive = std::weak_ptr<bool>(alive_)] { if (auto a = alive.lock(); a && *a) paintNow(); });
 }
 
+void Window::nextFrame() {
+    if (frame_ || !hwnd) return;
+    frame_ = true;
+    background([this, alive = std::weak_ptr<bool>(alive_)] {
+        if (FAILED(DwmFlush())) Sleep(8);
+        post([this, alive] { if (auto a = alive.lock(); a && *a) { frame_ = false; paintNow(); } });
+    });
+}
+
+void Window::letThrough(bool on) {
+    LONG ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+    if (!(ex & WS_EX_LAYERED)) { SetWindowLongW(hwnd, GWL_EXSTYLE, ex |= WS_EX_LAYERED); SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA); }
+    SetWindowLongW(hwnd, GWL_EXSTYLE, on ? ex | WS_EX_TRANSPARENT : ex & ~WS_EX_TRANSPARENT);
+}
+
+bool Glide::step(float to, float periodMs) {
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    float dt = moving ? std::min(.05f, static_cast<float>(now.QuadPart - last) / static_cast<float>(f.QuadPart)) : .008f;
+    last = now.QuadPart;
+    float w = 6283.2f / periodMs, d = value - to, k = (speed + w * d) * dt, e = std::exp(-w * dt); // exact for any frame length
+    speed = (speed - w * k) * e;
+    value = to + (d + k) * e;
+    moving = motion() && (std::fabs(value - to) > .002f * std::max(1.f, std::fabs(to)) || std::fabs(speed) > .05f);
+    if (!moving) { value = to; speed = 0; }
+    return moving;
+}
+
 void Window::paintNow() {
     dirty_ = false;
     if (!hwnd) return;
@@ -513,10 +542,12 @@ Control& Ui::button(const std::string& id, const RectF& r, const std::string& ic
     auto& t = theme();
     bool h = hot(id), p = pressed(id);
     Color fg = s.primary ? t.onAccent : t.text;
-    if (s.primary) fillRound(r, s.radius, alpha(t.accent, p ? .8f : h ? .9f : 1));
-    else if (p) fillRound(r, s.radius, t.fillPress);
-    else if (h) fillRound(r, s.radius, t.fillHover);
-    else if (s.filled) fillRound(r, s.radius, t.fill);
+    float glow = ease("hover:" + id, p ? 1.4f : h ? 1.f : 0.f, 180); // hover and press fade instead of switching
+    if (s.primary) fillRound(r, s.radius, mix(t.accent, rgb(0x000000), std::max(0.f, glow) * .12f));
+    else {
+        if (s.filled) fillRound(r, s.radius, t.fill);
+        if (glow > .01f) fillRound(r, s.radius, alpha(t.fillHover, glow));
+    }
     if (t.highContrast && (s.filled || s.primary)) strokeRound(r, s.radius, t.stroke);
     RectF in = r.inset(label.empty() ? 0.f : 10.f, 0);
     if (!ic.empty()) {
@@ -534,28 +565,87 @@ Control& Ui::button(const std::string& id, const RectF& r, const std::string& ic
     return add(std::move(c));
 }
 
+float Ui::ease(const std::string& id, float to, float periodMs) {
+    auto [it, fresh] = win.eased_.try_emplace(id);
+    auto& g = it->second;
+    if (fresh) g.value = to;
+    if (g.value != to || g.moving) if (g.step(to, periodMs)) win.nextFrame();
+    return g.value;
+}
+
 Control& Ui::toggle(const std::string& id, const RectF& r, const std::wstring& name, bool on, std::function<void()> click) {
     auto& t = theme();
-    text(name, { r.l, r.t, r.r - 52, r.b }, t.text, { 13 });
-    RectF k = RectF::xywh(r.r - 42, r.cy() - 11, 42, 22);
-    fillRound(k, 11, on ? t.accent : hot(id) ? t.fillPress : t.fillHover);
-    if (!on || t.highContrast) strokeRound(k, 11, t.stroke);
-    circle(on ? k.r - 11 : k.l + 11, k.cy(), pressed(id) ? 9.f : 8.f, on ? t.onAccent : t.text);
+    if (r.w() > 60) text(name, { r.l, r.t, r.r - 52, r.b }, t.text, { 13 });
+    RectF k = RectF::xywh(r.r - 38, r.cy() - 11, 38, 22);
+    float at = ease("toggle:" + id, on ? 1.f : 0.f, 300), wide = ease("held:" + id, pressed(id) ? 4.f : 0.f, 200);
+    fillRound(k, 11, mix(t.fillPress, t.accent, std::clamp(at, 0.f, 1.f)));
+    if (t.highContrast) strokeRound(k, 11, t.stroke);
+    float x = k.l + 2 + at * (k.w() - 22 - wide);
+    fillRound(RectF::xywh(x, k.t + 2.6f, 18 + wide, 18), 9, rgb(0x000000, .16f));
+    fillRound(RectF::xywh(x, k.t + 2, 18 + wide, 18), 9, t.highContrast ? t.text : rgb(0xFFFFFF));
     if (focused(id)) focusRing(k, 11);
     Control c;
     c.id = id; c.r = r; c.role = Role::Toggle; c.name = name; c.on = on; c.click = std::move(click);
     return add(std::move(c));
 }
 
+void Ui::segments(const std::string& id, const RectF& r, const std::vector<std::pair<std::string, std::wstring>>& options, const std::string& current, std::function<void(const std::string&)> set) {
+    auto& t = theme();
+    fillRound(r, 7, t.fill);
+    float w = (r.w() - 4) / static_cast<float>(options.size());
+    size_t on = options.size();
+    for (size_t i = 0; i < options.size(); ++i) if (options[i].first == current) on = i;
+    if (on < options.size()) {
+        RectF thumb = RectF::xywh(r.l + 2 + ease("segment:" + id, static_cast<float>(on), 300) * w, r.t + 2, w, r.h() - 4);
+        fillRound(thumb.offset(0, .8f), 5.5f, rgb(0x000000, .14f));
+        fillRound(thumb, 5.5f, t.highContrast ? t.accent : t.dark ? rgb(0x69696E) : rgb(0xFFFFFF));
+    }
+    for (size_t i = 0; i < options.size(); ++i) {
+        RectF b = RectF::xywh(r.l + 2 + i * w, r.t + 2, w, r.h() - 4);
+        std::string cid = "choice:" + id + ":" + options[i].first;
+        text(options[i].second, b.inset(4, 0), i == on && t.highContrast ? t.onAccent : t.text, { .size = 12, .weight = i == on ? 500 : 400, .align = Align::Center });
+        if (focused(cid)) focusRing(b, 5.5f);
+        Control c;
+        c.id = cid; c.r = b; c.name = options[i].second; c.selected = i == on; c.value = i == on ? L"Selected" : L"";
+        c.click = [set, v = options[i].first] { set(v); };
+        add(std::move(c));
+    }
+}
+
+void Ui::windowButtons(float x, float y, bool canMinimize, bool canZoom, const char* closeId) {
+    auto& t = theme();
+    struct B { const char* id; const char* icon; const wchar_t* name; uint32_t colour; UINT cmd; bool enabled; };
+    bool zoomed = IsZoomed(win.hwnd) != 0;
+    const B all[] = { { closeId, "close", L"Close", 0xFF5F57, SC_CLOSE, true }, { "minimize", "minus", L"Minimize", 0xFEBC2E, SC_MINIMIZE, canMinimize },
+                      { "maximize", zoomed ? "minimize" : "plus", zoomed ? L"Restore" : L"Maximize", 0x28C840, static_cast<UINT>(zoomed ? SC_RESTORE : SC_MAXIMIZE), canZoom } };
+    bool any = false, front = GetActiveWindow() == win.hwnd || GetForegroundWindow() == win.hwnd;
+    for (auto& b : all) any |= win.hover == b.id || win.press == b.id;
+    for (int i = 0; i < 3; ++i) {
+        auto& b = all[i];
+        float cx = x + 6 + i * 20, cy = y + 6;
+        Color c = !b.enabled || (!front && !any) ? t.fillPress : rgb(b.colour);
+        if (win.press == b.id) c = mix(c, rgb(0x000000), .2f);
+        circle(cx, cy, 6, c);
+        if (t.highContrast) strokeRound(RectF::xywh(cx - 6, cy - 6, 12, 12), 6, t.stroke);
+        if (!b.enabled) continue;
+        if (any || t.highContrast || focused(b.id)) icon(b.icon, RectF::xywh(cx - 4.5f, cy - 4.5f, 9, 9), t.highContrast ? t.text : rgb(0x000000, .62f), 3.4f);
+        if (focused(b.id)) focusRing(RectF::xywh(cx - 6, cy - 6, 12, 12), 6);
+        Control k;
+        k.id = b.id; k.r = RectF::xywh(cx - 10, cy - 11, 20, 22); k.name = b.name;
+        k.click = [h = win.hwnd, cmd = b.cmd] { PostMessageW(h, cmd == SC_CLOSE ? WM_CLOSE : WM_SYSCOMMAND, cmd == SC_CLOSE ? 0 : cmd, 0); };
+        add(std::move(k));
+    }
+}
+
 Control& Ui::slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change) {
     auto& t = theme();
     float f = hi > lo ? std::clamp((v - lo) / (hi - lo), 0.f, 1.f) : 0;
-    RectF track = RectF::xywh(r.l + 8, r.cy() - 2.5f, r.w() - 16, 5);
-    fillRound(track, 2.5f, t.fillPress);
-    float x = track.l + track.w() * f;
-    fillRound({ track.l, track.t, std::max(x, track.l + 5), track.b }, 2.5f, t.accent);
-    circle(x, r.cy(), pressed(id) ? 8.5f : hot(id) ? 8.f : 7.f, t.highContrast ? t.accent : rgb(0xFFFFFF));
-    if (!t.dark) strokeRound(RectF::xywh(x - 7.5f, r.cy() - 7.5f, 15, 15), 7.5f, t.stroke);
+    RectF track = RectF::xywh(r.l + 8, r.cy() - 2, r.w() - 16, 4);
+    fillRound(track, 2, t.fillPress);
+    float x = track.l + track.w() * f, k = ease("knob:" + id, pressed(id) ? 9.5f : hot(id) ? 8.5f : 8.f, 200);
+    fillRound({ track.l, track.t, std::max(x, track.l + 4), track.b }, 2, t.accent);
+    circle(x, r.cy() + .8f, k + .4f, rgb(0x000000, .20f));
+    circle(x, r.cy(), k, t.highContrast ? t.accent : rgb(0xFFFFFF));
     if (focused(id)) focusRing(r.inset(0, r.h() / 2 - 11), 11);
     Control c;
     c.id = id; c.r = r; c.role = Role::Slider; c.name = name; c.number = v; c.min = lo; c.max = hi; c.step = (hi - lo) / 20; c.change = std::move(change);
@@ -565,8 +655,10 @@ Control& Ui::slider(const std::string& id, const RectF& r, const std::wstring& n
 Control& Ui::edit(const std::string& id, const RectF& r, const std::wstring& name, EditState& e, const std::wstring& hint, std::function<void()> changed, const std::string& ic) {
     auto& t = theme();
     bool active = win.focus == id;
-    fillRound(r, 10, active ? t.fillHover : t.fill);
-    strokeRound(r, 10, active ? t.accent : t.stroke, active ? 1.5f : 1);
+    float ring = ease("field:" + id, active ? 1.f : 0.f, 240), corner = std::min(10.f, r.h() * .28f);
+    fillRound(r, corner, t.fill);
+    strokeRound(r, corner, t.stroke);
+    if (ring > .01f) strokeRound(r.inset(-2.5f * ring), corner + 2.5f * ring, alpha(t.accent, .55f * ring), 3);
     RectF in = r.inset(10, 0);
     if (!ic.empty()) icon(ic, in.takeLeft(17, 8), t.dim);
     if (active) { win.editing = &e; win.editChanged = changed; win.editRect_ = in; }
@@ -617,7 +709,7 @@ void Window::tooltip(const Control* c) {
     if (!c || c->tip.empty() || menuOpen()) { hideTooltip(); return; }
     RECT r = toScreen(c->r);
     std::wstring s = c->tip;
-    g_tipTimer.start(g_tip ? 60 : 450, [=, alive = std::weak_ptr<bool>(alive_)] {
+    g_tipTimer.start(c->quickTip ? 20 : g_tip ? 60 : 500, [=, alive = std::weak_ptr<bool>(alive_)] {
         auto a = alive.lock();
         if (!a || !*a) return;
         g_tipClose.stop();
@@ -646,26 +738,24 @@ std::unique_ptr<Menu> g_menu;
 
 struct Menu : Window {
     std::vector<MenuItem> items;
-    static constexpr float kRow = 32, kSep = 11, kPad = 6, kMargin = 26;
-    bool closing = false;
+    static constexpr float kRow = 26, kSep = 11, kPad = 5, kMargin = 30;
+    bool closing = false, ticks = false;
 
     void paint(Ui& ui) override {
         auto& t = theme();
         RectF r = client().inset(kMargin + kPad);
         for (size_t i = 0; i < items.size(); ++i) {
             auto& it = items[i];
-            if (it.isSeparator()) { auto s = r.takeTop(kSep); ui.divider(RectF::xywh(s.l + 8, s.cy(), s.w() - 16, 1)); continue; }
+            if (it.isSeparator()) { auto s = r.takeTop(kSep); ui.divider(RectF::xywh(s.l + 9, s.cy(), s.w() - 18, 1)); continue; }
             RectF row = r.takeTop(kRow);
             std::string id = "item" + std::to_string(i);
             bool on = it.enabled && (ui.hot(id) || ui.pressed(id) || (ring && focus == id));
-            if (on) ui.fillRound(row, 7, t.accent);
-            Color fg = on ? t.onAccent : it.enabled ? t.text : alpha(t.dim, .6f);
+            if (on) ui.fillRound(row, 6, t.accent);
+            Color fg = on ? t.onAccent : it.enabled ? t.text : alpha(t.dim, .5f);
             RectF in = row.inset(10, 0);
-            RectF ic = in.takeLeft(17, 10);
-            if (it.checked) ui.icon("check", ic, fg, 2);
-            else if (!it.icon.empty()) ui.icon(it.icon, ic, fg);
-            if (!it.shortcut.empty()) ui.text(it.shortcut, in.takeRight(90), on ? fg : t.dim, { 12, 400, Align::End });
-            ui.text(it.text, in, fg, { 13, 450 });
+            if (ticks) { RectF ic = in.takeLeft(11, 6); if (it.checked) ui.icon("check", ic, fg, 3); }
+            if (!it.shortcut.empty()) ui.text(it.shortcut, in.takeRight(90), on ? fg : t.dim, { 12.5f, 400, Align::End });
+            ui.text(it.text, in, fg, { 13, 400 });
             Control c;
             c.id = id; c.r = row; c.role = Role::MenuItem; c.name = it.text; c.enabled = it.enabled; c.on = it.checked;
             c.click = [this, i] { auto f = items[i].click; close(); if (f) post(f); };
@@ -678,43 +768,83 @@ struct Menu : Window {
         return false;
     }
     void onDeactivate() override { close(); }
-    void close() {
-        if (closing) return;
-        closing = true;
-        post([] { g_menu.reset(); });
-        ShowWindow(hwnd, SW_HIDE);
-    }
+    void close();
 };
 } // namespace
 
+static std::vector<std::pair<std::unique_ptr<Window>, std::unique_ptr<Timer>>> g_retired;
+
+void retire(std::unique_ptr<Window> w, int after) {
+    auto* p = w.get();
+    if (!p || !p->hwnd) return;
+    p->letThrough(true);
+    SetWindowTextW(p->hwnd, L"");
+    auto timer = std::make_unique<Timer>();
+    timer->start(after + 1, [p] {
+        post([p] {
+            auto it = std::find_if(g_retired.begin(), g_retired.end(), [&](auto& x) { return x.first.get() == p; });
+            if (it == g_retired.end()) return;
+            auto gone = std::move(*it);
+            g_retired.erase(it);
+            if (g_retired.empty()) Gfx::get().trim();
+        });
+    }, false);
+    g_retired.push_back({ std::move(w), std::move(timer) });
+}
+
+void Menu::close() {
+    if (closing) return;
+    closing = true;
+    fadeTo(root, 0, 150);
+    if (motion()) springTo(root, L"Scale", Num3{ .97f, .97f, 1 }, 260, 1);
+    HWND back = GetWindow(hwnd, GW_OWNER);
+    bool front = GetForegroundWindow() == hwnd;
+    if (menuClosed) menuClosed();
+    post([] { if (g_menu && g_menu->closing) retire(std::move(g_menu), ms(160)); });
+    // The window fades for a moment longer, and the keyboard must not stay with it.
+    if (!front) return;
+    if (back && IsWindowVisible(back) && !(GetWindowLongW(back, GWL_EXSTYLE) & WS_EX_NOACTIVATE)) SetForegroundWindow(back);
+    else if (giveFocusBack) giveFocusBack();
+}
+
+std::function<void()> giveFocusBack, menuClosed;
 bool menuOpen() { return g_menu && !g_menu->closing; }
+void closeMenu() { if (g_menu) g_menu->close(); }
 
 void showMenu(std::vector<MenuItem> items, POINT p, bool above, HWND owner, bool keyboard) {
     hideTooltip();
     while (!items.empty() && items.back().isSeparator()) items.pop_back();
     if (items.empty()) return;
     HMONITOR mon = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
-    float k = monitorScale(mon), w = 150, h = 2 * (Menu::kPad + Menu::kMargin);
+    float k = monitorScale(mon), w = 170, h = 2 * (Menu::kPad + Menu::kMargin);
+    bool ticks = std::any_of(items.begin(), items.end(), [](auto& i) { return i.checked; });
     for (auto& i : items) {
         h += i.isSeparator() ? Menu::kSep : Menu::kRow;
-        w = std::max(w, Gfx::get().measure(i.text, { 13, 450 }) + 60 + (i.shortcut.empty() ? 0 : 90));
+        w = std::max(w, Gfx::get().measure(i.text, { 13, 400 }) + 38 + (ticks ? 17 : 0) + (i.shortcut.empty() ? 0 : 94));
     }
     w = std::min(w, 380.f) + 2 * Menu::kMargin;
     RECT area = monitorRect(mon, false);
-    int m = static_cast<int>(Menu::kMargin * k), W = static_cast<int>(w * k), H = static_cast<int>(h * k);
-    int x = std::clamp<int>(p.x - m, area.left - m, area.right - W + m);
+    int m = static_cast<int>(Menu::kMargin * k), W = static_cast<int>(w * k), H = static_cast<int>(h * k), edge = static_cast<int>(6 * k);
+    int x = std::clamp<int>(p.x - m, area.left - m + edge, std::max<int>(area.left - m + edge, area.right - W + m - edge));
     int y = above ? p.y - H + m : p.y - m;
-    if (y + H - m > area.bottom) y = p.y - H + m;
+    if (y + H - m > area.bottom) { y = p.y - H + m; above = true; }
     y = std::max<int>(y, area.top - m);
+    if (g_menu) { g_menu->close(); if (g_menu) retire(std::move(g_menu), ms(160)); }
     g_menu = std::make_unique<Menu>();
     auto& menu = *g_menu;
     menu.items = std::move(items);
+    menu.ticks = ticks;
     menu.create({ .title = L"Menu", .topmost = true, .owner = owner }, { x, y, x + W, y + H });
-    menu.addGlass(Glass::Kind::Frosted, 13, menu.client().inset(Menu::kMargin));
+    menu.addGlass(Glass::Kind::Frosted, 10, menu.client().inset(Menu::kMargin));
     menu.root.Opacity(0);
+    if (motion()) { // it unfolds from the point that was clicked
+        menu.root.CenterPoint({ static_cast<float>(std::clamp<int>(p.x - x, m, W - m)), static_cast<float>(above ? H - m : m), 0 });
+        menu.root.Scale({ .9f, .84f, 1 });
+        springTo(menu.root, L"Scale", Num3{ 1, 1, 1 }, 300, .82f);
+    }
     menu.show(true);
     if (keyboard) for (auto& c : menu.controls()) if (c.enabled) { menu.setFocus(c.id); break; }
-    fadeTo(menu.root, 1, 110);
+    fadeTo(menu.root, 1, 120);
 }
 
 } // namespace vt

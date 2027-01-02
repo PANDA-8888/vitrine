@@ -21,6 +21,7 @@ struct Control {
     std::function<void(float)> change;               // sliders
     std::function<void(float x, float y, int phase)> drag; // 0 start, 1 move, 2 drop, 3 cancel
     std::wstring tip;
+    bool quickTip = false;                            // shows its tip at once
 };
 
 struct EditState {
@@ -33,7 +34,7 @@ struct EditState {
 
 class Window;
 
-struct ButtonStyle { float radius = 9; bool filled = false, quiet = true, primary = false; Align align = Align::Center; float iconSize = 18, text = 13; };
+struct ButtonStyle { float radius = 7; bool filled = false, quiet = true, primary = false; Align align = Align::Center; float iconSize = 18, text = 13; };
 
 // Passed to paint(). Draws and registers controls.
 class Ui : public Canvas {
@@ -52,6 +53,12 @@ public:
     Control& edit(const std::string& id, const RectF& r, const std::wstring& name, EditState& state, const std::wstring& hint, std::function<void()> changed, const std::string& icon = {});
     void progress(const RectF& r, float v, Color c);
     void divider(const RectF& r);
+    // A value that moves to `to` like a spring and repaints until it is there.
+    float ease(const std::string& id, float to, float periodMs = 260);
+    // One choice of a few, side by side, with a thumb that slides to the chosen one.
+    void segments(const std::string& id, const RectF& r, const std::vector<std::pair<std::string, std::wstring>>& options, const std::string& current, std::function<void(const std::string&)> set);
+    // The round close, minimize and zoom buttons at the top left of a window.
+    void windowButtons(float x, float y, bool canMinimize, bool canZoom, const char* closeId = "closewindow");
     void focusRing(const RectF& r, float radius);
 };
 
@@ -60,6 +67,14 @@ struct WindowOptions {
     DWORD style = WS_POPUP, exStyle = WS_EX_TOOLWINDOW;
     bool topmost = false, noActivate = false, clickThrough = false;
     HWND owner = nullptr;
+};
+
+// Critically damped motion for values that are painted, such as a scroll position.
+struct Glide {
+    float value = 0, speed = 0;
+    LONGLONG last = 0;
+    bool moving = false;
+    bool step(float to, float periodMs); // true while there is still way to go
 };
 
 class Window {
@@ -93,6 +108,8 @@ public:
     virtual std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) { return {}; }
 
     void invalidate();
+    void nextFrame();                                 // paints again with the next refresh of the screen
+    void letThrough(bool on);                         // pointer input passes to what is behind
     void paintNow();
     void show(bool activate);
     void hide();
@@ -125,7 +142,8 @@ private:
     int editHit(float x) const;
     wuc::Desktop::DesktopWindowTarget target_{ nullptr };
     std::vector<Control> controls_;
-    bool dirty_ = false, tracking_ = false, dragging_ = false, clickThrough_ = false;
+    std::map<std::string, Glide> eased_;
+    bool dirty_ = false, frame_ = false, tracking_ = false, dragging_ = false, clickThrough_ = false;
     float downX_ = 0, downY_ = 0;
     RectF editRect_;
     winrt::event_token redraw_{};
@@ -148,6 +166,11 @@ struct MenuItem {
 // Opens a frosted menu. `above` grows upwards from the point, as the dock needs.
 void showMenu(std::vector<MenuItem> items, POINT screen, bool above, HWND owner, bool keyboard = false);
 bool menuOpen();
+void closeMenu();
+extern std::function<void()> menuClosed;
+extern std::function<void()> giveFocusBack; // returns the keyboard to the app that had it
+// Keeps a window alive while it fades away. It no longer takes input.
+void retire(std::unique_ptr<Window> w, int afterMs);
 
 // Re-reads Windows settings and updates every window.
 void refreshTheme();

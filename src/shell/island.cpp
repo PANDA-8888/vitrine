@@ -3,7 +3,9 @@
 
 namespace vt {
 
-static constexpr float kWidth = 420, kTop = 2, kRestH = TopBar::kHeight - 4, kTabs = 48;
+// The notch is black in every appearance and hangs from the edge of the screen. Its shape runs kOver
+// above the edge, which leaves the rounded corners at the bottom only.
+static constexpr float kWidth = 440, kRestW = 190, kRestH = TopBar::kHeight - 1, kRestR = 11, kOpenR = 30, kOver = 48, kEar = 8, kTabs = 46;
 
 // ---- Built-in modules ------------------------------------------------------------------
 
@@ -16,23 +18,17 @@ struct MediaModule : Module {
     MediaModule() { id = "media"; icon = "music"; title = L"Media"; data = { "media" }; }
     float height() const override { return Hub::get().sessions.size() > 1 ? 196.f : 158.f; }
     bool busy() const override { auto* m = Hub::get().media(); return m && (m->playing || !m->title.empty()); }
-    float compactWidth() const override {
-        auto* m = Hub::get().media();
-        return m ? std::clamp(Gfx::get().measure(m->title, { 12, 550 }) + 78, 130.f, 280.f) : 92;
-    }
-    void compact(Ui& ui, RectF r) override {
+    float compactWidth() const override { return kRestW + 76; }
+    void compact(Ui& ui, RectF r) override { // the artwork and the sound stand on either side of the camera
         auto* m = Hub::get().media();
         if (!m) return;
-        RectF a = r.takeLeft(20, 8);
-        a = RectF::xywh(a.l, a.cy() - 10, 20, 20);
-        if (m->art) ui.image(m->art, a, 1, 6, true); else ui.icon("music", a, theme().text);
-        RectF bars = r.takeRight(16, 6);
-        for (int i = 0; i < 3; ++i) {
-            static const float tall[] = { 9, 14, 7 };
+        RectF a = RectF::xywh(r.l, r.cy() - 10.5f, 21, 21);
+        if (m->art) ui.image(m->art, a, 1, 5.5f, true); else ui.icon("music", a.inset(1), theme().text);
+        for (int i = 0; i < 4; ++i) {
+            static const float tall[] = { 8, 14, 10, 6 };
             float h = m->playing ? tall[i] : 3;
-            ui.fillRound(RectF::xywh(bars.l + i * 5.5f, bars.cy() - h / 2, 3, h), 1.5f, theme().accent);
+            ui.fillRound(RectF::xywh(r.r - 19 + i * 5, r.cy() - h / 2, 2.8f, h), 1.4f, m->playing ? theme().good : theme().dim);
         }
-        ui.text(m->title, r, theme().text, { 12, 550 });
     }
     void expanded(Ui& ui, RectF r) override {
         auto& hub = Hub::get();
@@ -90,13 +86,13 @@ struct TimerModule : Module {
     TimerModule() { id = "timer"; icon = "timer"; title = L"Timer"; data = { "timer" }; }
     float height() const override { return 142; }
     bool busy() const override { auto& t = Hub::get().timer; return t.active && (t.running || t.rang || t.left < t.total); }
-    float compactWidth() const override { return 104; }
+    float compactWidth() const override { return kRestW + 96; }
     void compact(Ui& ui, RectF r) override {
         auto& s = Hub::get().timer;
-        RectF a = r.takeLeft(18, 8);
-        ui.arc(a.cx(), a.cy(), 7.5f, 0, 1, theme().fillPress, 2.5f);
-        ui.arc(a.cx(), a.cy(), 7.5f, 0, static_cast<float>(s.remaining() / std::max(1.0, s.total)), s.rang ? theme().warn : theme().accent, 2.5f);
-        ui.text(s.rang ? L"Time’s up" : clockText(std::ceil(s.remaining())), r, theme().text, { .size = 12.5f, .weight = 600, .numeric = true });
+        Color c = theme().warn;
+        ui.arc(r.l + 9, r.cy(), 7.5f, 0, 1, alpha(c, .28f), 2.6f);
+        ui.arc(r.l + 9, r.cy(), 7.5f, 0, static_cast<float>(s.remaining() / std::max(1.0, s.total)), c, 2.6f);
+        ui.text(s.rang ? L"Done" : clockText(std::ceil(s.remaining())), r, c, { .size = 13, .weight = 600, .align = Align::End, .numeric = true });
     }
     void expanded(Ui& ui, RectF r) override {
         auto& hub = Hub::get();
@@ -105,8 +101,8 @@ struct TimerModule : Module {
         RectF dial = r.takeLeft(126, 20);
         dial.b = dial.t + 126;
         float left = static_cast<float>(s.remaining() / std::max(1.0, s.total));
-        ui.arc(dial.cx(), dial.cy(), 56, 0, 1, t.fill, 7);
-        ui.arc(dial.cx(), dial.cy(), 56, 0, left, s.rang ? t.warn : t.accent, 7);
+        ui.arc(dial.cx(), dial.cy(), 56, 0, 1, alpha(t.warn, .22f), 7);
+        ui.arc(dial.cx(), dial.cy(), 56, 0, left, t.warn, 7);
         ui.label(clockText(std::ceil(s.remaining())), dial.inset(8, 40), { .size = s.total >= 3600 ? 20.f : 27.f, .weight = 600, .align = Align::Center, .numeric = true });
         ui.label(s.rang ? L"Time’s up" : s.running ? L"Counting down" : s.active ? L"Paused" : L"Set a timer", r.takeTop(24, 6), { 15, 600 });
         RectF row = r.takeTop(32, 8);
@@ -124,12 +120,12 @@ struct TimerModule : Module {
 struct SystemModule : Module {
     SystemModule() { id = "system"; icon = "pulse"; title = L"System"; data = { "system", "battery" }; }
     float height() const override { return 156; }
-    float compactWidth() const override { return 150; }
+    float compactWidth() const override { return kRestW + 120; }
     void compact(Ui& ui, RectF r) override {
         auto& h = Hub::get();
         auto half = [&](RectF b, const char* ic, float v) { ui.icon(ic, b.takeLeft(16, 6), theme().dim); ui.text(format(L"%.0f%%", v * 100), b, theme().text, { .size = 12, .weight = 600, .numeric = true }); };
-        half(r.takeLeft(r.w() / 2), "cpu", h.cpu);
-        half(r, "memory", h.memory);
+        half(r.takeLeft(56), "cpu", h.cpu);
+        half(r.takeRight(54), "memory", h.memory);
     }
     void expanded(Ui& ui, RectF r) override {
         auto& h = Hub::get();
@@ -188,7 +184,8 @@ void Island::choose(const std::vector<std::string>& ids) {
 void Island::open() {
     create({ .title = L"Vitrine Island", .topmost = true, .noActivate = true, .clickThrough = true, .owner = Shell::get().bar.hwnd }, { 0, 0, 10, 10 }) /* owned, so it always stays above the bar */;
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-    addGlass(Glass::Kind::Clear, kRestH / 2, { 0, 0, 1, 1 });
+    addGlass(Glass::Kind::Black, kRestR, { 0, 0, 1, 1 });
+    glass->setShadow(0, 0);
     auto& c = Gfx::get().compositor;
     page_ = c.CreateContainerVisual();
     page_.RelativeSizeAdjustment({ 1, 1 });
@@ -199,23 +196,48 @@ void Island::open() {
     compact_.visual.RelativeOffsetAdjustment({ .5f, 0, 0 });
     glass->content.Children().InsertAtTop(compact_.visual);
     attachContent(page_);
-    // The page is laid out at its final size and centred, so growing the glass reveals it.
+    // The page is laid out at its final size and centred, so growing the shape reveals it.
     content.visual.AnchorPoint({ .5f, 0 });
     content.visual.RelativeOffsetAdjustment({ .5f, 0, 0 });
-    content.visual.Offset({ 0, -kTop * scale, 0 });
-    Apps::get().geometryChanged.add([this] { checkCovered(); });
+    for (int i = 0; i < 2; ++i) {
+        ears_[i].create();
+        glass->root.Children().InsertAtTop(ears_[i].visual);
+    }
     reloadModules();
     layout();
-    Window::show(false);
-    refreshLens();
 }
 
 void Island::layout() {
     HMONITOR mon = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     scale = monitorScale(mon);
     RECT m = monitorRect(mon, false);
-    int w = px(kWidth + 80), h = px(380);
+    int w = px(kWidth + 100), h = px(400);
     SetWindowPos(hwnd, HWND_TOPMOST, (m.left + m.right - w) / 2, m.top, w, h, SWP_NOACTIVATE);
+    content.visual.Offset({ 0, kOver * scale, 0 });
+    compact_.visual.Offset({ 0, kOver * scale, 0 });
+    for (int i = 0; i < 2; ++i) { // drawn once: a square with a quarter circle cut out of its outer corner
+        ears_[i].resize(px(kEar), px(kEar));
+        ears_[i].draw(scale, [&](Canvas& c) {
+            winrt::com_ptr<ID2D1PathGeometry> g;
+            winrt::com_ptr<ID2D1GeometrySink> s;
+            winrt::check_hresult(Gfx::get().d2d->CreatePathGeometry(g.put()));
+            winrt::check_hresult(g->Open(s.put()));
+            float in = i ? 0 : kEar, out = kEar - in;
+            s->BeginFigure({ out, 0 }, D2D1_FIGURE_BEGIN_FILLED);
+            s->AddLine({ in, 0 });
+            s->AddLine({ in, kEar });
+            s->AddArc({ { out, 0 }, { kEar, kEar }, 0, i ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL });
+            s->EndFigure(D2D1_FIGURE_END_CLOSED);
+            s->Close();
+            ThemeScope black(true, true);
+            c.dc->FillGeometry(g.get(), c.brush(theme().surface));
+        });
+        auto e = Gfx::get().compositor.CreateExpressionAnimation(i ? L"Vector3(g.Offset.X + g.Size.X - o, 0, 0)" : L"Vector3(g.Offset.X - w + o, 0, 0)");
+        e.SetReferenceParameter(L"g", glass->shape);
+        e.SetScalarParameter(L"w", static_cast<float>(px(kEar)));
+        e.SetScalarParameter(L"o", .5f); // overlaps a little, so no seam shows while it moves
+        ears_[i].visual.StartAnimation(L"Offset", e);
+    }
     paintCompact();
     animate(false);
 }
@@ -275,44 +297,47 @@ void Island::subscribe() {
 }
 
 RectF Island::target() const {
-    float cx = client().cx();
-    if (!expanded_) return RectF::xywh(cx - restWidth_ / 2, kTop, restWidth_, kRestH);
+    float cx = client().cx(), more = hint_ && motion() ? 1.f : 0.f;
+    if (!expanded_) return RectF::xywh(cx - restWidth_ / 2 - 6 * more, 0, restWidth_ + 12 * more, kRestH + 4 * more);
     auto* m = find(current_);
-    return RectF::xywh(cx - kWidth / 2, kTop, kWidth, kTabs + (m ? m->height() : 120) + 20);
+    return RectF::xywh(cx - kWidth / 2, 0, kWidth, kTabs + (m ? m->height() : 120) + 22);
 }
 
 void Island::animate(bool animated) {
     RectF r = target();
-    glass->setRect({ r.l * scale, r.t * scale, r.r * scale, r.b * scale }, animated);
-    glass->setSoft(expanded_);
-    glass->setRadius((expanded_ ? 26.f : kRestH / 2) * scale, animated);
-    fadeTo(page_, expanded_ ? 1.f : 0.f, animated ? (expanded_ ? 170 : 90) : 0);
-    fadeTo(compact_.visual, expanded_ ? 0.f : 1.f, animated ? (expanded_ ? 80 : 190) : 0);
-    lens_.start(animated && motion() ? 420 : 1, [this] { refreshLens(); }, false);
+    // Opening has a little life in it, closing settles without going past.
+    float damping = expanded_ ? .76f : hint_ ? .7f : .92f, period = expanded_ ? 430.f : 380.f;
+    glass->setRect({ r.l * scale, (r.t - kOver) * scale, r.r * scale, r.b * scale }, animated, damping, period);
+    glass->setRadius((expanded_ ? kOpenR : hint_ ? kRestR + 2 : kRestR) * scale, animated, period);
+    glass->setShadow(expanded_ ? 1.f : 0.f, animated ? (expanded_ ? 260 : 160) : 0);
+    fadeTo(page_, expanded_ ? 1.f : 0.f, animated ? (expanded_ ? 240 : 110) : 0);
+    fadeTo(compact_.visual, expanded_ ? 0.f : 1.f, animated ? (expanded_ ? 90 : 280) : 0);
+    page_.CenterPoint({ kWidth / 2 * scale, kOver * scale, 0 });
+    float shrink = expanded_ ? 1.f : .86f;
+    if (animated && motion()) springTo(page_, L"Scale", Num3{ shrink, shrink, 1 }, period, expanded_ ? .8f : 1);
+    else { page_.StopAnimation(L"Scale"); page_.Scale({ shrink, shrink, 1 }); }
 }
 
-void Island::refreshLens() {
-    if (!glass) return;
-    RectF r = target();
-    glass->updateLens(toScreen(r));
-    checkCovered();
+void Island::hint(bool on) {
+    if (on == hint_) return;
+    hint_ = on;
+    if (!expanded_) animate();
 }
-
-void Island::onThemeChanged() { refreshLens(); paintCompact(); }
 
 void Island::paintCompact() {
     if (!hwnd) return;
+    ThemeScope black(true, true);
     auto* m = compactModule();
-    float w = m ? m->compactWidth() : 92;
+    float w = m ? std::max(m->compactWidth(), kRestW) : kRestW;
     bool resized = std::fabs(w - restWidth_) > .5f;
     restWidth_ = w;
     compact_.resize(px(w), px(kRestH));
     compact_.draw(scale, [&](Canvas& c) {
         Ui ui(c, *this);
         RectF r = RectF::xywh(0, 0, w, kRestH);
-        if (m) { m->compact(ui, r.inset(12, 0)); return; }
-        // The resting mark: three panes of glass.
-        for (int i = 0; i < 3; ++i) ui.fillRound(RectF::xywh(r.cx() - 19 + i * 14, r.cy() - 3, 10, 6), 3, i == 1 ? theme().accent : alpha(theme().text, .55f));
+        if (m) m->compact(ui, r.inset(12, 0));
+        // The lens is barely there, as on the real thing.
+        if (!m || m->compactWidth() >= kRestW + 70) { ui.circle(r.cx(), r.cy(), 4.5f, rgb(0x0B0C10)); ui.circle(r.cx(), r.cy(), 2.6f, rgb(0x131A2E)); ui.circle(r.cx() - .9f, r.cy() - .9f, .9f, rgb(0x3A4A78, .8f)); }
     });
     if (resized) { if (!expanded_) animate(IsWindowVisible(hwnd)); Shell::get().bar.invalidate(); }
 }
@@ -320,9 +345,11 @@ void Island::paintCompact() {
 void Island::toggle(bool keyboard) {
     if (expanded_) { collapse(); return; }
     if (flyoutRecentlyClosed("island")) return;
+    Edges::get().reveal(true);
+    closeMenu();
     expanded_ = true;
     if (auto* m = compactModule()) current_ = m->id;
-    SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
+    letThrough(false);
     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     subscribe();
     paintNow();
@@ -339,7 +366,7 @@ void Island::collapse() {
     expanded_ = false;
     g_collapsed = GetTickCount64();
     hideTooltip();
-    SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TRANSPARENT);
+    letThrough(true);
     subscribe();
     paintCompact();
     animate();
@@ -356,8 +383,9 @@ void Island::show(const std::string& id) {
 
 void Island::paint(Ui& ui) {
     if (!expanded_) return;
+    ThemeScope black(true, true);
     auto& t = theme();
-    RectF r = target().inset(20, 0);
+    RectF r = target().inset(22, 0);
     RectF tabs = r.takeTop(kTabs);
     tabs = tabs.inset(-8, 8);
     for (auto& m : modules_) {
@@ -373,7 +401,7 @@ void Island::paint(Ui& ui) {
         if (!on) c.tip = m->title;
         c.context = [this, id = m->id](POINT p) { tabMenu(id, p); };
     }
-    ui.button("close", tabs.takeRight(32, 2), "up", L"", [this] { collapse(); }, { .iconSize = 16 }).name = L"Close island";
+    ui.button("close", tabs.takeRight(32, 2), "up", L"", [this] { collapse(); }, { .iconSize = 16 }).name = L"Close";
     auto& s = ui.button("edit", tabs.takeRight(32), "more", L"", [this] { tabMenu(current_, toScreen(Window::find("edit")->r.l, Window::find("edit")->r.b)); }, { .iconSize = 17 });
     s.name = s.tip = L"Change modules";
     if (auto* m = find(current_)) { m->expanded(ui, r.inset(0, 4)); return; }
@@ -388,17 +416,17 @@ void Island::tabMenu(const std::string& id, POINT p) {
     if (it != ids.end()) {
         size_t n = static_cast<size_t>(it - ids.begin());
         auto move = [ids, n](int by) { auto v = ids; std::swap(v[n], v[n + by]); choose(v); };
-        m.push_back({ L"Show in the capsule", "", [id] { Settings::get().set("islandCompact", id); Shell::get().island.reloadModules(); }, true, Settings::get()["islandCompact"].string() == id });
-        m.push_back({ L"Choose the capsule automatically", "", [] { Settings::get().set("islandCompact", "auto"); Shell::get().island.reloadModules(); }, true, Settings::get()["islandCompact"].string("auto") == "auto" });
+        m.push_back({ L"Show in the Notch", "", [id] { Settings::get().set("islandCompact", id); Shell::get().island.reloadModules(); }, true, Settings::get()["islandCompact"].string() == id });
+        m.push_back({ L"Choose Automatically", "", [] { Settings::get().set("islandCompact", "auto"); Shell::get().island.reloadModules(); }, true, Settings::get()["islandCompact"].string("auto") == "auto" });
         m.push_back(MenuItem::separator());
-        m.push_back({ L"Move left", "back", [move] { move(-1); }, n > 0 });
-        m.push_back({ L"Move right", "forward", [move] { move(1); }, n + 1 < ids.size() });
+        m.push_back({ L"Move Left", "back", [move] { move(-1); }, n > 0 });
+        m.push_back({ L"Move Right", "forward", [move] { move(1); }, n + 1 < ids.size() });
         m.push_back({ L"Remove", "minus", [ids, n] { auto v = ids; v.erase(v.begin() + static_cast<std::ptrdiff_t>(n)); choose(v); } });
         m.push_back(MenuItem::separator());
     }
     for (auto& [aid, title] : available()) if (std::find(ids.begin(), ids.end(), aid) == ids.end())
         m.push_back({ L"Add " + title, "plus", [ids, aid = aid] { auto v = ids; v.push_back(aid); choose(v); Shell::get().island.show(aid); } });
-    m.push_back({ L"Island settings", "settings", [] { openSettings("island"); } });
+    m.push_back({ L"Notch Settings…", "settings", [] { openSettings("island"); } });
     showMenu(std::move(m), p, false, hwnd, ring);
 }
 

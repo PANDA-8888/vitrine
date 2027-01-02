@@ -1,2 +1,4 @@
-#define VT_DESCRIPTION "Vitrine Files"
+#define VT_DESCRIPTION "Files"
+#define VT_ICON "files.ico"
+#define VT_UI
 #include "app.rc"

@@ -26,13 +26,13 @@ target_link_libraries(vitrine_ui PUBLIC vitrine_core windowsapp d2d1 d3d11 dwrit
 
 function(vitrine_app name resource)
   add_executable(${name} WIN32 ${ARGN} res/${resource}.rc)
-  set_source_files_properties(res/${resource}.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/app.rc;${CMAKE_SOURCE_DIR}/res/app.manifest;${CMAKE_SOURCE_DIR}/src/version.h")
+  set_source_files_properties(res/${resource}.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/app.rc;${CMAKE_SOURCE_DIR}/third_party/inter/Inter.ttf;${CMAKE_SOURCE_DIR}/res/app.manifest;${CMAKE_SOURCE_DIR}/src/version.h")
   if(MSVC)
     target_link_options(${name} PRIVATE /MANIFEST:NO)
   endif()
 endfunction()
 
-vitrine_app(Vitrine vitrine-shell src/shell/main.cpp src/shell/hub.cpp src/shell/apps.cpp src/shell/dock.cpp src/shell/topbar.cpp
+vitrine_app(Vitrine vitrine-shell src/shell/main.cpp src/shell/edges.cpp src/shell/hub.cpp src/shell/apps.cpp src/shell/dock.cpp src/shell/topbar.cpp
   src/shell/island.cpp src/shell/snapper.cpp src/shell/panels.cpp src/shell/widgets.cpp src/shell/settings.cpp)
 target_link_libraries(Vitrine PRIVATE vitrine_ui powrprof wtsapi32)
 vitrine_app(VitrineGuard vitrine-guard src/guard/main.cpp)

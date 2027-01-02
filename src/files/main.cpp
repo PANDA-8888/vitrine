@@ -124,7 +124,7 @@ public:
         float k = monitorScale(m);
         int W = std::min<int>(static_cast<int>(1120 * k), w.right - w.left - 20), H = std::min<int>(static_cast<int>(700 * k), w.bottom - w.top - 20);
         int x = (w.left + w.right - W) / 2, y = (w.top + w.bottom - H) / 2;
-        create({ .title = L"Vitrine Files", .style = WS_OVERLAPPEDWINDOW, .exStyle = 0 }, { x, y, x + W, y + H });
+        create({ .title = L"Files", .style = WS_OVERLAPPEDWINDOW, .exStyle = 0 }, { x, y, x + W, y + H });
         BOOL dark = theme().dark;
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
         DWM_WINDOW_CORNER_PREFERENCE round = DWMWCP_ROUND;
@@ -212,7 +212,7 @@ public:
         editingPath = false;
         editing = nullptr;
         focus.clear();
-        SetWindowTextW(hwnd, (titleOf(path) + L" - Vitrine Files").c_str());
+        SetWindowTextW(hwnd, (titleOf(path) + L" - Files").c_str());
         watchCurrent();
         refresh();
         updatePreview();
@@ -537,7 +537,7 @@ public:
         auto& t = theme();
         RectF all = client();
         RectF side = all.takeLeft(kSide);
-        ui.fill(all, alpha(t.surface, t.highContrast || t.reducedTransparency ? 1 : .88f));
+        ui.fill(all, alpha(t.dark ? t.surface : rgb(0xFFFFFF), t.highContrast || t.reducedTransparency ? 1 : .95f));
         ui.fill(RectF::xywh(all.l, all.t, 1, all.h()), t.stroke);
         paintSide(ui, side);
         paintTabs(ui, all.takeTop(kTabs));
@@ -558,21 +558,23 @@ public:
 
     void paintSide(Ui& ui, RectF r) {
         auto& t = theme();
-        r = r.inset(10, 12);
-        ui.icon("logo", RectF::xywh(r.l + 8, r.t + 2, 20, 20), t.accent);
-        ui.text(L"Files", RectF::xywh(r.l + 36, r.t, 120, 24), t.text, { 15, 700 });
-        r.takeTop(36);
+        ui.windowButtons(r.l + 18, r.t + 17, true, true);
+        r = r.inset(10, 0);
+        r.takeTop(50);
         auto row = [&](const Place& p, float h) {
             RectF b = r.takeTop(h, 2);
             bool on = !tab().searching && same(tab().path, p.path), target = same(dropTarget, p.path);
             std::string id = "place:" + narrow(p.path);
-            if (on || target) ui.fillRound(b, 8, target ? alpha(t.accent, .5f) : t.fillPress);
-            auto& c = ui.button(id, RectF{ b.l, b.t, b.r, b.t + 30 }, p.icon, p.name, [this, path = p.path] { navigate(path); }, { .radius = 8, .align = Align::Start, .iconSize = 17, .text = 12.5f });
+            if (on || target) ui.fillRound(b, 6, target ? alpha(t.accent, .5f) : t.fillPress);
+            ui.icon(p.icon, RectF::xywh(b.l + 9, b.t + 6, 18, 18), t.accent, 1.8f);
+            auto& c = ui.button(id, RectF{ b.l, b.t, b.r, b.t + 30 }, "", L"", [this, path = p.path] { navigate(path); }, { .radius = 6 });
+            c.name = p.name;
+            ui.text(p.name, { b.l + 36, b.t, b.r - 8, b.t + 30 }, t.text, { 13, 450 });
             c.selected = on;
             c.context = [this, p](POINT at) { showMenu({ { L"Open in new tab", "plus", [this, p] { newTab(p.path); } }, { L"Remove from favorites", "minus", [this, p] { favorite(p.path, false); }, p.custom } }, at, false, hwnd); };
             return b;
         };
-        auto head = [&](const wchar_t* s) { ui.text(s, r.takeTop(24), t.dim, { 11, 600 }); };
+        auto head = [&](const wchar_t* s) { ui.text(s, r.takeTop(24).inset(9, 0), t.dim, { 11, 650 }); };
         head(L"Favorites");
         for (auto& p : places) { if (r.h() < 90) break; row(p, 30); }
         r.takeTop(8);
@@ -588,26 +590,12 @@ public:
 
     void paintTabs(Ui& ui, RectF r) {
         auto& t = theme();
-        RectF caps = r.takeRight(138);
-        auto cap = [&](const char* id, const char* icon, const wchar_t* name, UINT cmd) {
-            RectF b = caps.takeLeft(46);
-            b.b = b.t + 34;
-            bool close = cmd == SC_CLOSE, hotNow = ui.hot(id);
-            if (hotNow) ui.fill(b, close ? rgb(0xC42B1C) : t.fillHover);
-            ui.icon(icon, RectF::xywh(b.cx() - 7.5f, b.cy() - 7.5f, 15, 15), close && hotNow ? rgb(0xFFFFFF) : t.text, 1.5f);
-            Control c;
-            c.id = id; c.r = b; c.name = name; c.click = [this, cmd] { PostMessageW(hwnd, WM_SYSCOMMAND, cmd, 0); };
-            ui.add(std::move(c));
-        };
-        cap("minimize", "minimize", L"Minimize", SC_MINIMIZE);
-        cap("maximize", IsZoomed(hwnd) ? "restore" : "maximize", IsZoomed(hwnd) ? L"Restore" : L"Maximize", IsZoomed(hwnd) ? SC_RESTORE : SC_MAXIMIZE);
-        cap("closewindow", "close", L"Close", SC_CLOSE);
         r = { r.l + 10, r.t + 8, r.r - 10, r.b - 2 };
         float w = std::min(190.f, (r.w() - 40) / tabs.size());
         for (size_t i = 0; i < tabs.size(); ++i) {
             RectF b = r.takeLeft(w - 4, 4);
             bool on = i == current;
-            if (on) ui.fillRound(b, 9, t.fillPress);
+            if (on) ui.fillRound(b, 7, t.fillPress);
             auto title = tabs[i]->searching ? L"Search: " + (tabs[i]->query.text.empty() ? titleOf(tabs[i]->path) : tabs[i]->query.text) : titleOf(tabs[i]->path);
             auto n = std::to_string(i);
             auto& c = ui.button("tab" + n, b, "", L"", [this, i] { selectTab(i); }, { .radius = 9 });
@@ -649,12 +637,12 @@ public:
         if (inSearch || focus == "search") {
             ui.edit("search", s, L"Search", tb.query, tb.filter.everywhere ? L"Search this PC" : L"Search " + titleOf(tb.path), [this] { queryChanged(); }, "search");
         } else {
-            auto& b = ui.button("startsearch", s, "search", L"Search", [this] { beginSearch(); }, { .radius = 10, .filled = true, .align = Align::Start, .iconSize = 16 });
+            auto& b = ui.button("startsearch", s, "search", L"Search", [this] { beginSearch(); }, { .radius = 7, .filled = true, .align = Align::Start, .iconSize = 15 });
             b.tip = L"Ctrl+F";
         }
         // Location: breadcrumbs, or an address field on Ctrl+L
         if (editingPath) { ui.edit("address", r, L"Location", address, L"Folder path", {}); return; }
-        ui.fillRound(r, 10, t.fill);
+        ui.fillRound(r, 7, t.fill);
         Control bar;
         bar.id = "crumbbar"; bar.r = r; bar.focusable = false; bar.name = L"Edit location"; bar.click = [this] { editPath(); };
         ui.add(std::move(bar));
@@ -688,7 +676,7 @@ public:
         auto chip = [&](const std::string& id, const std::wstring& s, bool on, std::function<void()> f) {
             float w = Gfx::get().measure(s, { 12, 500 }) + 24;
             if (r.w() < w) return;
-            auto& c = ui.button(id, r.takeLeft(w, 6), "", s, std::move(f), { .radius = 15, .filled = !on, .primary = on, .text = 12 });
+            auto& c = ui.button(id, r.takeLeft(w, 6), "", s, std::move(f), { .radius = 13, .filled = !on, .primary = on, .text = 12 });
             c.value = on ? L"Selected" : L"";
         };
         if (tab().path != kThisPc) {
@@ -716,7 +704,7 @@ public:
             RECT b = toScreen(find("filter:date")->r);
             showMenu(std::move(m), { b.left, b.bottom + px(4) }, false, hwnd, ring);
         });
-        if (!tab().status.finished) ui.button("stopsearch", r.takeRight(64), "", L"Stop", [this] { *tab().cancel = true; tab().status.finished = true; tab().status.source = L"Stopped"; invalidate(); }, { .radius = 15, .filled = true, .text = 12 });
+        if (!tab().status.finished) ui.button("stopsearch", r.takeRight(64), "", L"Stop", [this] { *tab().cancel = true; tab().status.finished = true; tab().status.source = L"Stopped"; invalidate(); }, { .radius = 13, .filled = true, .text = 12 });
     }
 
     void paintStatus(Ui& ui, RectF r) {
@@ -804,6 +792,10 @@ public:
             return;
         }
         float total = extent();
+        if (scrollTo >= 0) {
+            if (std::fabs(glide.value - tb.scroll) > .5f) scrollTo = -1; // something else has moved the list
+            else { bool more = glide.step(scrollTo, 300); tb.scroll = glide.value; if (more) nextFrame(); else scrollTo = -1; }
+        }
         tb.scroll = std::clamp(tb.scroll, 0.f, std::max(0.f, total - r.h()));
         ui.clip(r);
         int cols = columns();
@@ -816,10 +808,11 @@ public:
             bool sel = tb.selected.count(e.path) != 0, target = same(dropTarget, e.path);
             std::string id = "item:" + narrow(e.path);
             if (target) ui.fillRound(b, 8, alpha(t.accent, .55f));
-            else if (sel) ui.fillRound(b, 8, alpha(t.accent, t.highContrast ? 1 : .30f));
-            else if (ui.hot(id)) ui.fillRound(b, 8, t.fill);
+            else if (sel) ui.fillRound(b, grid ? 10.f : 6.f, grid && !t.highContrast ? t.fillPress : t.accent);
+            else if (!grid && i % 2) ui.fillRound(b, 6, alpha(t.fill, .5f));
             if (ring && tb.cursor == i && focus.rfind("item:", 0) == 0) ui.strokeRound(b, 8, t.focus, 1.5f);
-            Color fg = sel && t.highContrast ? t.onAccent : e.attributes & FILE_ATTRIBUTE_HIDDEN ? t.dim : t.text, dim = sel && t.highContrast ? fg : t.dim;
+            bool strong = sel && (!grid || t.highContrast);
+            Color fg = strong ? t.onAccent : e.attributes & FILE_ATTRIBUTE_HIDDEN ? t.dim : t.text, dim = strong ? alpha(fg, .85f) : t.dim;
             bool editingName = renaming == e.path;
             if (grid) {
                 RectF im = { b.l + 10, b.t + 8, b.r - 10, b.t + 84 };
@@ -865,7 +858,14 @@ public:
 
     // ---- Input -------------------------------------------------------------------------
 
-    void onWheel(float n, float, float) override { tab().scroll -= n * (grid ? kCellH * .8f : kRow * 3); invalidate(); }
+    Glide glide;
+    float scrollTo = -1; // where the wheel is taking the list, or -1
+    void onWheel(float n, float, float) override {
+        float to = (scrollTo < 0 ? tab().scroll : scrollTo) - n * (grid ? kCellH * .8f : kRow * 3);
+        if (scrollTo < 0) glide = { tab().scroll };
+        scrollTo = std::clamp(to, 0.f, std::max(0.f, extent() - listRect.h()));
+        invalidate();
+    }
     void onBackground(float x, float y, bool right) override {
         if (!renaming.empty()) commitRename();
         if (editingPath) { editingPath = false; focus.clear(); }
@@ -897,7 +897,7 @@ public:
                 while (p.size() > 3 && p.back() == L'\\') p.pop_back();
                 if (p.empty()) { navigate(kThisPc); return true; }
                 DWORD a = GetFileAttributesW(longPath(p).c_str());
-                if (a == INVALID_FILE_ATTRIBUTES) say(L"Vitrine can’t find “" + p + L"”.");
+                if (a == INVALID_FILE_ATTRIBUTES) say(L"“" + p + L"” could not be found.");
                 else if (a & FILE_ATTRIBUTE_DIRECTORY) navigate(p);
                 else { navigate(parentOf(p)); refresh({ p }); }
                 return true;
@@ -994,7 +994,7 @@ public:
             if (!IsZoomed(hwnd) && y < 5) return HTTOP;
             auto* c = at(x, y);
             if (c && c->id == "maximize") return HTMAXBUTTON; // shows the Windows 11 snap layouts
-            return y < kTabs && !c && x > kSide ? HTCAPTION : y < 40 && !c ? HTCAPTION : HTCLIENT;
+            return y < 48 && !c ? HTCAPTION : HTCLIENT;
         }
         case WM_NCMOUSEMOVE: if (w == HTMAXBUTTON) { if (hover != "maximize") { hover = "maximize"; invalidate(); } } else if (hover == "maximize") { hover.clear(); invalidate(); } return {};
         case WM_NCMOUSELEAVE: if (hover == "maximize") { hover.clear(); invalidate(); } return {};
@@ -1015,7 +1015,7 @@ public:
             return TRUE;
         }
         case WM_CLOSE:
-            if (!jobs.empty() && MessageBoxW(hwnd, L"Files are still being moved or copied. Stop and close?", L"Vitrine Files", MB_OKCANCEL | MB_ICONWARNING) != IDOK) return 0;
+            if (!jobs.empty() && MessageBoxW(hwnd, L"Files are still being moved or copied. Stop and close?", L"Files", MB_OKCANCEL | MB_ICONWARNING) != IDOK) return 0;
             for (auto& [id, c] : jobCancel) *c = true;
             Settings::get().saveNow();
             PostQuitMessage(0);
@@ -1156,7 +1156,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
         while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     } catch (const winrt::hresult_error& e) {
         log(L"Files failed: %08X %s", static_cast<unsigned>(e.code()), e.message().c_str());
-        MessageBoxW(nullptr, (L"Vitrine Files could not start.\n\n" + std::wstring(e.message())).c_str(), L"Vitrine Files", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, (L"Files could not start.\n\n" + std::wstring(e.message())).c_str(), L"Files", MB_OK | MB_ICONERROR);
         TerminateProcess(GetCurrentProcess(), 1);
     }
     TerminateProcess(GetCurrentProcess(), 0);

@@ -1,4 +1,4 @@
-#include "apps.h"
+#include "shell.h"
 #include <appmodel.h>
 
 namespace vt {
@@ -100,6 +100,7 @@ const AppInfo* Apps::find(const std::wstring& id) const {
 }
 
 std::wstring Apps::displayName(const std::wstring& key) const {
+    if (key == kSettingsApp) return L"Desktop Settings";
     if (auto* a = find(key)) return a->name;
     for (auto& w : windows) if (w.app == key) {
         DWORD handle, n = GetFileVersionInfoSizeW(key.c_str(), &handle);
@@ -121,6 +122,13 @@ void Apps::icon(const std::wstring& key, HWND fallback, int size, std::function<
     background([=] {
         Pixels p;
         com_ptr<IShellItem> item;
+        if (key == kSettingsApp) {
+            HICON h = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(2), IMAGE_ICON, 256, 256, 0));
+            p = pixelsFromIcon(h, 256);
+            if (h) DestroyIcon(h);
+            post([done, p] { done(p); });
+            return;
+        }
         if (key.find(L":\\") == std::wstring::npos) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + key).c_str(), nullptr, __uuidof(IShellItem), item.put_void());
         if (!item) SHCreateItemFromParsingName(key.c_str(), nullptr, __uuidof(IShellItem), item.put_void());
         p = shellImage(item.get(), size, static_cast<SIIGBF>(SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK));
@@ -155,6 +163,7 @@ std::wstring Apps::keyFor(HWND h) {
     GetWindowThreadProcessId(h, &pid);
     auto it = keys_.find(h);
     if (it != keys_.end() && it->second.first == pid) return it->second.second;
+    if (pid == GetCurrentProcessId()) return kSettingsApp;
     std::wstring key;
     com_ptr<IPropertyStore> ps;
     if (SUCCEEDED(SHGetPropertyStoreForWindow(h, __uuidof(IPropertyStore), ps.put_void()))) key = propertyText(ps.get(), PKEY_AppUserModel_ID);

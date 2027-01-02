@@ -20,6 +20,36 @@ private:
     bool registered_ = false, busy_ = false;
 };
 
+// Decides when the menu bar with the notch and the dock are on screen. Both slide away from the
+// edge they belong to and come back when the pointer rests against it.
+class Edges {
+public:
+    static Edges& get();
+    void start();
+    void stop();
+    void update();                 // windows moved, opened, closed or changed size
+    void updateSoon() { if (!soon_.running()) soon_.start(15, [this] { update(); }, false); }
+    void layout();
+    void reveal(bool top, int holdMs = 0); // as if the pointer had gone to the edge
+    void fullscreenApp(bool on) { fullscreenApp_ = on; updateSoon(); }
+    bool covered() const { return covered_; }   // an app fills the main screen
+    bool shown(bool top) const { return top ? bar_ : dock_; }
+private:
+    struct Edge;
+    void fit();
+    void apply();
+    void slide(bool top, bool on);
+    void watch();
+    std::unique_ptr<Edge> edges_[2];
+    Timer soon_, watch_, gone_[2];
+    bool bar_ = false, dock_ = false, covered_ = false, fullscreenApp_ = false, titled_ = false, game_ = false;
+    bool revealed_[2]{};
+    ULONGLONG until_[2]{};
+    std::map<HWND, int> tries_;
+    HWINEVENTHOOK hook_ = nullptr;
+    DWORD hooked_ = 0;
+};
+
 class Dock : public Window {
 public:
     void open();
@@ -30,40 +60,60 @@ public:
     void setHidden(const std::wstring& key, bool hidden);
     RECT startRect() const;
     RECT bandRect() const;
+    bool busy() const;          // a drag or a launch is under way
+    void onDpi() override;      // also draws everything again
     void checkCovered();
     void refreshLens();
 private:
-    struct Item {
+    // Everything in the dock that the pointer's lens moves: icons, and the line between them.
+    struct Tile {
+        Surface icon, dot;
+        wuc::ContainerVisual holder{ nullptr };
+        wuc::CompositionPropertySet at{ nullptr }; // "C": the centre at rest, "S": its own size factor
+        float cx = 0;                              // where "C" is or is going, in window pixels
+        ~Tile();
+    };
+    struct Item : Tile {
         std::wstring key, name;
         bool pinned = false, active = false, minimized = false;
         std::vector<OpenWindow> windows;
-        Surface icon;
-        wuc::ContainerVisual holder{ nullptr };
         Pixels px;
         bool loading = false;
-        ~Item();
+        int dotState = -1;
     };
     void paint(Ui& ui) override;
     bool onKey(int vk, bool ctrl, bool shift, bool alt) override;
     void onLeave() override;
     void onPointer(float x, float y) override;
     void onThemeChanged() override;
-    void onDpi() override;
     std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) override;
     RectF band() const;
     RectF slot(size_t i) const;
     void clicked(Item& i);
     void menu(Item& i, POINT p);
     void dragItem(const std::wstring& key, float x, int phase);
-    void hoverItem(int i);
+    void buildFixed();
+    void setUp(Tile& t, bool grows);
+    void paintTile(Tile& t, const Pixels& p);
+    void place(Tile& t, float cx, bool animate);
+    void paintDot(Item& i);
+    void magnify(bool on, float x);
+    void bounce(Tile& t);
     void loadIcon(Item& i);
     void saveOrder();
     std::vector<std::unique_ptr<Item>> items_;
     AppBar bar_;
     Hub::Token data_;
-    int hovered_ = -1;
+    Tile start_, line_, trash_;
+    wuc::CompositionPropertySet lens_{ nullptr }; // "P": pointer, "A": strength, "L" and "R": the edges of the band at rest
+    bool magnified_ = false;
     std::wstring dragging_;
     float dragDx_ = 0;
+    int width_ = 0;
+    float bandL_ = 0, bandR_ = 0;
+    bool reserved_ = false;
+    ULONGLONG busyUntil_ = 0;
+    Pixels bin_;
     std::vector<winrt::event_token> tokens_;
 };
 
@@ -72,8 +122,8 @@ public:
     void open();
     void layout();
     void focusKeyboard();
-    static constexpr float kHeight = 34;
-    RECT capsule() const; // where the island rests, in screen pixels
+    static constexpr float kHeight = 32;
+    void surroundings();        // the wallpaper or what lies behind has changed
 private:
     void paint(Ui& ui) override;
     bool onKey(int vk, bool ctrl, bool shift, bool alt) override;
@@ -81,13 +131,20 @@ private:
     void onDpi() override { layout(); }
     std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) override;
     void openMenu(const std::string& id);
+    void onPointer(float x, float y) override;
+    void onLeave() override;
+    void onBackground(float, float, bool) override { closeMenu(); }
+    void openTray();
+    std::string open_;          // the item whose menu is showing
+    float luma_ = -1;           // of the wallpaper behind the bar
+    bool overWindow_ = false;
     AppBar bar_;
     Hub::Token data_;
     HWND lastApp_ = nullptr;
     std::wstring appTitle_;
 };
 
-// A page of the island. Built-in pages and island-capable widgets implement this.
+// A page of the notch's panel. Built-in pages and island-capable widgets implement this.
 struct Module {
     std::string id, icon;
     std::wstring title;
@@ -96,7 +153,7 @@ struct Module {
     virtual float height() const { return 170; }
     virtual void expanded(Ui& ui, RectF r) = 0;
     virtual bool busy() const { return false; }         // has something worth showing at rest
-    virtual float compactWidth() const { return 132; }
+    virtual float compactWidth() const { return 200; }
     virtual void compact(Ui& ui, RectF r) = 0;
     virtual void shown(bool) {}
 };
@@ -112,8 +169,7 @@ public:
     void reloadModules();
     std::vector<std::pair<std::string, std::wstring>> available();
     float restWidth() const { return restWidth_; }
-    void refreshLens();
-    void checkCovered();
+    void hint(bool on);         // the pointer is over the notch
     static std::vector<std::string> chosen();
     static void choose(const std::vector<std::string>& ids);
 private:
@@ -121,7 +177,7 @@ private:
     bool onKey(int vk, bool ctrl, bool shift, bool alt) override;
     void onBackground(float x, float y, bool right) override;
     void onDeactivate() override;
-    void onThemeChanged() override;
+    void onThemeChanged() override { paintCompact(); }
     void onDpi() override { layout(); }
     void onWheel(float n, float x, float y) override;
     void subscribe();
@@ -134,11 +190,11 @@ private:
     std::vector<std::unique_ptr<Module>> modules_;
     std::string current_;
     Surface compact_;
+    Surface ears_[2];           // the outward curves where the notch meets the screen edge
     wuc::ContainerVisual page_{ nullptr };
     Hub::Token data_;
-    bool expanded_ = false;
-    float restWidth_ = 92;
-    Timer lens_;
+    bool expanded_ = false, hint_ = false;
+    float restWidth_ = 0;
 };
 std::vector<std::unique_ptr<Module>> builtInModules();
 
@@ -147,7 +203,9 @@ void openStart(bool keyboard);
 void openControls(RECT anchor);
 void openCalendar(RECT anchor);
 void closeFlyout();
+bool flyoutOpen(bool fromBar);
 bool flyoutRecentlyClosed(const std::string& name);
+inline constexpr wchar_t kSettingsApp[] = L"Vitrine.Settings"; // the settings window's own place in the dock
 void openSettings(const std::string& page = "general", const std::wstring& notice = {}, bool bad = false);
 void sessionMenuItems(std::vector<MenuItem>& out);
 
@@ -167,7 +225,6 @@ public:
     std::wstring takenKeys;   // shortcuts that another app holds
     bool taskbarWanted = false; // shown for its notification icons
     bool fullscreen = false;
-    void setFullscreen(bool on);
 private:
     Timer wallpaper_, look_;
     std::wstring wallpaperKey_;

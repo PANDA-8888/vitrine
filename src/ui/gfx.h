@@ -38,13 +38,24 @@ winrt::Windows::UI::Color uiColor(Color c);
 
 // Appearance, derived from the Windows light/dark, accent, contrast and accessibility settings.
 struct Theme {
-    bool dark = true, highContrast = false, reducedMotion = false, reducedTransparency = false;
+    bool dark = true, windowsAccent = false, highContrast = false, reducedMotion = false, reducedTransparency = false;
     bool liveBackdrop = true; // false while Windows' own transparency is off: the system then gives no picture of what is behind
     Color text, dim, accent, onAccent, good, warn, bad;
     Color fill, fillHover, fillPress, stroke, surface, surfaceAlt, tint, focus;
     void refresh();
+    void colour(bool darkMode); // fills in the colours for one of the two appearances
+private:
+    Color winAccentDark_{}, winAccentLight_{};
 };
 Theme& theme();
+
+// Paints a part in its own appearance: the notch is black in both, and the bar follows the wallpaper.
+struct ThemeScope {
+    explicit ThemeScope(bool dark, bool black = false);
+    ~ThemeScope() { theme() = saved; }
+    ThemeScope(const ThemeScope&) = delete;
+    Theme saved;
+};
 
 enum class Align { Start, Center, End };
 struct TextStyle {
@@ -67,6 +78,7 @@ public:
     wuc::CompositionGraphicsDevice device{ nullptr };
     com_ptr<ID2D1Factory1> d2d;
     com_ptr<IDWriteFactory3> dwrite;
+    com_ptr<IDWriteFontCollection1> fonts; // Inter, from our own resources. Empty: Segoe UI is used.
     com_ptr<ID2D1StrokeStyle> roundStroke;
     bool software = false;
 
@@ -79,8 +91,11 @@ public:
     void handleDeviceLost();
     winrt::event<winrt::delegate<>> redraw; // surfaces must be painted again
 
+    ID2D1PathGeometry* squircle(); // app icon outline on a 24 unit grid
 private:
     void createDevice();
+    void loadFont();
+    com_ptr<ID2D1PathGeometry> squircle_;
     com_ptr<ID2D1Device> d2dDevice_;
     com_ptr<IDXGIDevice3> dxgi_;
     com_ptr<IWICImagingFactory> wic_;
@@ -106,6 +121,11 @@ public:
     void text(std::wstring_view s, const RectF& r, Color c, const TextStyle& st = {});
     void icon(const std::string& name, const RectF& r, Color c, float weight = 1.6f);
     void image(const Pixels& p, const RectF& r, float opacity = 1, float radius = 0, bool cover = false);
+    void gradientRound(const RectF& r, float radius, Color top, Color bottom);
+    void squircle(const RectF& r, Color top, Color bottom);
+    // An app's icon on an even plate, so that icons of every shape sit together in one row.
+    void appIcon(const Pixels& p, const RectF& r);
+    void windowsMark(const RectF& r, std::optional<Color> flat = {}); // four panes, blue unless a colour is given
     void clip(const RectF& r) { dc->PushAxisAlignedClip(r.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); }
     void unclip() { dc->PopAxisAlignedClip(); }
 private:
@@ -136,6 +156,7 @@ Pixels shellImage(IShellItem* item, int size, SIIGBF flags = SIIGBF_RESIZETOFIT)
 
 // The part of the desktop wallpaper under `area` (virtual-screen pixels).
 Pixels wallpaperRegion(const RECT& area);
+float brightness(const Pixels& p); // 0 to 1, or -1 without a picture
 // Changes when another picture, position or colour is shown. `slideshow` tells if that can happen by itself.
 std::wstring wallpaperKey(bool& slideshow);
 

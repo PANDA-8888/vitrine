@@ -61,6 +61,71 @@ static void screenshot(const wchar_t* name) {
     DeleteObject(b); DeleteDC(m); ReleaseDC(nullptr, s);
 }
 
+// A short film of a part of the screen: the frames are taken first and written afterwards.
+static void record(const wchar_t* name, RECT area, int ms, std::function<void()> act) {
+    HDC s = GetDC(nullptr), m = CreateCompatibleDC(s);
+    int w = area.right - area.left, h = area.bottom - area.top;
+    std::vector<std::pair<HBITMAP, DWORD>> frames;
+    std::thread t(act);
+    for (ULONGLONG from = GetTickCount64(), now = from; now - from < static_cast<ULONGLONG>(ms) && frames.size() < 90; now = GetTickCount64()) {
+        HBITMAP b = CreateCompatibleBitmap(s, w, h);
+        auto old = SelectObject(m, b);
+        BitBlt(m, 0, 0, w, h, s, area.left, area.top, SRCCOPY | CAPTUREBLT);
+        SelectObject(m, old);
+        frames.push_back({ b, static_cast<DWORD>(now - from) });
+        DwmFlush();
+    }
+    t.join();
+    com_ptr<IWICImagingFactory> f;
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), f.put_void());
+    std::wstring dir = g_out + L"\\film-" + name;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    for (auto& [b, at] : frames) {
+        com_ptr<IWICBitmap> bmp; com_ptr<IWICStream> st; com_ptr<IWICBitmapEncoder> e; com_ptr<IWICBitmapFrameEncode> fr;
+        wchar_t path[512];
+        swprintf(path, 512, L"%s\\%05lu.png", dir.c_str(), at);
+        f->CreateBitmapFromHBITMAP(b, nullptr, WICBitmapIgnoreAlpha, bmp.put());
+        f->CreateStream(st.put());
+        if (SUCCEEDED(st->InitializeFromFilename(path, GENERIC_WRITE)) && SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, e.put())) && SUCCEEDED(e->Initialize(st.get(), WICBitmapEncoderNoCache)) &&
+            SUCCEEDED(e->CreateNewFrame(fr.put(), nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->WriteSource(bmp.get(), nullptr))) { fr->Commit(); e->Commit(); }
+        DeleteObject(b);
+    }
+    DeleteDC(m); ReleaseDC(nullptr, s);
+}
+
+// Build machines start small and plain. A larger screen and a picture show what people see.
+static void dressUp() {
+    if (!_wgetenv(L"GITHUB_ACTIONS")) return;
+    DEVMODEW d{};
+    d.dmSize = sizeof d;
+    d.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+    for (auto [w, h] : { std::pair{ 1920, 1080 }, std::pair{ 1600, 900 }, std::pair{ 1440, 900 }, std::pair{ 1280, 800 } }) {
+        d.dmPelsWidth = w; d.dmPelsHeight = h;
+        if (ChangeDisplaySettingsW(&d, 0) == DISP_CHANGE_SUCCESSFUL) break;
+    }
+    Sleep(1500);
+    say(L"INFO", L"screen: " + std::to_wstring(GetSystemMetrics(SM_CXSCREEN)) + L"x" + std::to_wstring(GetSystemMetrics(SM_CYSCREEN)));
+    const int w = 1920, h = 1080;
+    BITMAPINFOHEADER bi{ sizeof bi, w, h, 1, 32, BI_RGB };
+    BITMAPFILEHEADER bf{ 0x4D42, static_cast<DWORD>(sizeof bf + sizeof bi + w * h * 4), 0, 0, sizeof bf + sizeof bi };
+    std::vector<DWORD> px(w * h);
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { // soft hills of colour
+        double u = x / double(w), v = 1 - y / double(h), c[3] = { .10 + .10 * v, .16 + .30 * v, .42 + .42 * v };
+        const double hills[][6] = { { .30, .16, .05, .98, .42, .30 }, { .46, .10, .09, .93, .30, .52 }, { .62, .09, .14, .52, .22, .72 }, { .80, .07, .20, .16, .14, .46 } };
+        for (auto& k : hills) {
+            double line = 1 - k[0] * .95 - .0 + k[1] * std::sin(u * 5.2 + k[2] * 40) * .6 - .05, a = 1 / (1 + std::exp(-((1 - v) - line) * 60));
+            double lit = .78 + .35 * std::sin(u * 3.1 + k[2] * 22) * .5 + .25 * (1 - v);
+            for (int i = 0; i < 3; ++i) c[i] += (k[3 + i] * lit - c[i]) * a;
+        }
+        auto q = [](double z) { return static_cast<DWORD>(std::clamp(z, 0.0, 1.0) * 255); };
+        px[static_cast<size_t>(h - 1 - y) * w + x] = q(c[0]) << 16 | q(c[1]) << 8 | q(c[2]);
+    }
+    std::wstring path = g_out + L"\\wallpaper.bmp";
+    if (FILE* f = _wfopen(path.c_str(), L"wb")) { fwrite(&bf, sizeof bf, 1, f); fwrite(&bi, sizeof bi, 1, f); fwrite(px.data(), 4, px.size(), f); fclose(f); }
+    SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path.data(), SPIF_SENDCHANGE);
+    Sleep(1500);
+}
+
 // ---- Input -----------------------------------------------------------------------------
 
 static void mouse(DWORD flags, int x, int y) {
@@ -125,7 +190,23 @@ static std::wstring property(HWND h, const wchar_t* id, bool help = false) {
     SysFreeString(s);
     return out;
 }
+static RECT mainScreen() { MONITORINFO mi{ sizeof mi }; GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi); return mi.rcMonitor; }
+// The dock, and the bar over a maximized window, are only there while the pointer is at their edge.
+static bool raise(const wchar_t* title) {
+    RECT m = mainScreen();
+    bool dock = !wcscmp(title, L"Vitrine Dock");
+    int x = (m.left + m.right) / 2 + (dock ? 0 : 260), y = dock ? m.bottom - 1 : m.top;
+    bool was = shown(title);
+    mouse(0, x, y + (dock ? -9 : 9)); Sleep(30);
+    mouse(0, x, y); Sleep(20); mouse(0, x + 2, y);
+    bool up = until([&] { return shown(title); }, 4000);
+    if (!was) Sleep(650);
+    return up;
+}
+static void away() { RECT m = mainScreen(); mouse(0, (m.left + m.right) / 2, (m.top + m.bottom) / 2); }
 static bool clickOn(HWND h, const wchar_t* id, bool right = false) {
+    if (h && h == vitrine(L"Vitrine Dock")) raise(L"Vitrine Dock");
+    else if (h && h == vitrine(L"Vitrine Bar") && !IsWindowVisible(h)) raise(L"Vitrine Bar");
     RECT r{};
     com_ptr<IUIAutomationElement> e;
     if (!until([&] { e = element(h, id); return e && SUCCEEDED(e->get_CurrentBoundingRectangle(&r)) && r.right > r.left; }, 3000)) return false;
@@ -219,6 +300,7 @@ static void clearDesktop() { // the test machine's own console windows would cov
 
 static void startup() {
     clearDesktop();
+    dressUp();
     HWND f = GetForegroundWindow();
     wchar_t t[200] = {}, c[100] = {};
     GetWindowTextW(f, t, 200);
@@ -228,7 +310,8 @@ static void startup() {
     g_taskbarBefore = taskbarState();
     HANDLE p = run(g_bin + L"\\Vitrine.exe", L"");
     CloseHandle(p);
-    check(until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Bar") && shown(L"Vitrine Island"); }, 15000), L"dock, bar and island open");
+    away();
+    check(until([] { return shown(L"Vitrine Dock") && shown(L"Vitrine Bar") && shown(L"Vitrine Island"); }, 15000), L"dock, bar and notch open");
     check(until([] { return !processes(L"VitrineGuard.exe").empty(); }), L"recovery guard is running");
     if (taskbar) check(until([&] { return !IsWindowVisible(taskbar); }), L"Windows taskbar is hidden");
     check(until([] { return elements(vitrine(L"Vitrine Dock"), L"app:").size() >= 2; }, 20000), L"dock shows installed pinned apps");
@@ -236,9 +319,25 @@ static void startup() {
     HMONITOR m = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{ sizeof mi };
     GetMonitorInfoW(m, &mi);
-    check(until([&] { w = workArea(); return w.top > 0 && w.bottom < mi.rcMonitor.bottom; }), L"bar and dock reserve screen space: work area " + show(w));
+    check(until([&] { w = workArea(); return w.top > 0 && w.bottom == mi.rcMonitor.bottom; }), L"the bar keeps its strip and the dock takes none: work area " + show(w));
+    check(until([] { return !shown(L"Vitrine Dock"); }), L"the dock slides away by itself");
     Sleep(1500);
     screenshot(L"desktop");
+    HWND dock = vitrine(L"Vitrine Dock");
+    RECT m2 = mainScreen(), area{ m2.left + (m2.right - m2.left) / 2 - 480, m2.bottom - 200, m2.left + (m2.right - m2.left) / 2 + 480, m2.bottom };
+    bool up = false;
+    record(L"dock", area, 2600, [&] {
+        up = raise(L"Vitrine Dock");
+        winrt::init_apartment();
+        POINT p{ area.left + 300, m2.bottom - 36 };
+        glide({ (area.left + area.right) / 2, m2.bottom - 2 }, p, 20, 12); glide(p, { p.x + 300, p.y }, 50, 12);
+    });
+    check(up, L"the dock rises when the pointer rests at the bottom edge");
+    auto icons = elements(dock, L"app:");
+    if (!icons.empty()) { RECT r = icons[icons.size() / 2].second; mouse(0, (r.left + r.right) / 2, r.bottom - 30); Sleep(700); }
+    screenshot(L"dock");
+    away();
+    check(until([] { return !shown(L"Vitrine Dock"); }), L"the dock leaves when the pointer does");
 }
 
 static HWND startMenu() {
@@ -286,18 +385,18 @@ static void dockStates(HWND n) {
         for (auto& [i, r] : elements(vitrine(L"Menu"), L"item")) if (property(vitrine(L"Menu"), i.c_str()) == name) { click({ (r.left + r.right) / 2, (r.top + r.bottom) / 2 }); return true; }
         return false;
     };
-    check(pick(L"Hide from dock") && until([&] { return dockId(L"notepad").empty(); }), L"an app can be hidden while it runs");
+    check(pick(L"Hide from Dock") && until([&] { return dockId(L"notepad").empty(); }), L"an app can be hidden while it runs");
     until([] { return slurp(g_data + L"\\settings.json").find("\"hidden\"") != std::string::npos; }, 2000);
     check(slurp(g_data + L"\\settings.json").find("otepad") != std::string::npos, L"the hidden app is saved");
     std::vector<std::wstring> before;
     for (auto& [i, r] : elements(dock, L"app:")) before.push_back(i);
     tell(L"--settings dock");
     HWND set = nullptr;
-    check(until([&] { set = vitrine(L"Vitrine settings"); return set && IsWindowVisible(set); }), L"settings open");
+    check(until([&] { set = vitrine(L"Desktop Settings"); return set && IsWindowVisible(set); }), L"settings open");
     Sleep(300);
     screenshot(L"settings-dock");
     std::wstring own; // the settings window's own dock icon
-    until([&] { for (auto& [i, r] : elements(dock, L"app:")) if (std::find(before.begin(), before.end(), i) == before.end() && property(dock, i.c_str()).find(L"Vitrine") != std::wstring::npos) own = i; return !own.empty(); });
+    until([&] { for (auto& [i, r] : elements(dock, L"app:")) if (std::find(before.begin(), before.end(), i) == before.end() && property(dock, i.c_str()).find(L"Desktop Settings") != std::wstring::npos) own = i; return !own.empty(); });
     clickOn(set, L"page:general"); Sleep(500); screenshot(L"settings-general"); clickOn(set, L"page:dock"); Sleep(400);
     std::wstring showId;
     for (auto& [i, r] : elements(set, L"show:")) showId = i;
@@ -306,6 +405,7 @@ static void dockStates(HWND n) {
     check(!own.empty() && until([&] { return !element(dock, own.c_str()); }), L"settings leaves the dock when it closes");
     Sleep(600);
     // Reorder by dragging the last icon to the front
+    raise(L"Vitrine Dock");
     auto apps = elements(dock, L"app:");
     if (apps.size() >= 2) {
         auto& last = apps.back();
@@ -318,6 +418,35 @@ static void dockStates(HWND n) {
 }
 
 static POINT caption(HWND h) { RECT r = frame(h); return { r.right - MulDiv(160, GetDpiForWindow(h), 96), r.top + MulDiv(14, GetDpiForWindow(h), 96) }; } // clear of tabs and of the window buttons
+
+// With an app on the whole screen, the bar and the notch step aside until the pointer asks for them.
+static void hiding(HWND n) {
+    away();
+    RECT m = mainScreen(), r{};
+    auto gone = [] { return !shown(L"Vitrine Bar") && !shown(L"Vitrine Island"); };
+    bool hid = until(gone);
+    GetWindowRect(n, &r);
+    check(hid && r.top <= m.top && r.bottom >= m.bottom, L"a maximized window fills the screen and the bar and notch leave: " + show(r));
+    Sleep(600);
+    screenshot(L"maximized");
+    RECT area{ m.left + (m.right - m.left) / 2 - 480, m.top, m.left + (m.right - m.left) / 2 + 480, m.top + 200 };
+    bool up = false;
+    record(L"bar", area, 1500, [&] { up = raise(L"Vitrine Bar"); });
+    check(up && shown(L"Vitrine Island"), L"the bar and notch return when the pointer rests at the top edge");
+    screenshot(L"maximized-bar");
+    HWND bar = vitrine(L"Vitrine Bar");
+    check(clickOn(bar, L"clock") && until([] { return shown(L"Calendar"); }), L"the returned bar can be used");
+    Sleep(700);
+    check(shown(L"Vitrine Bar"), L"the bar stays while its panel is open");
+    screenshot(L"maximized-calendar");
+    key({ VK_ESCAPE });
+    away();
+    check(until(gone), L"they leave again with the pointer");
+    ShowWindow(n, SW_RESTORE);
+    check(until([] { return shown(L"Vitrine Bar") && shown(L"Vitrine Island"); }), L"they stay once the window is smaller again");
+    ShowWindow(n, SW_MAXIMIZE);
+    check(until(gone), L"maximizing without a drag hides them too");
+}
 
 static void snapping(HWND n) {
     ShowWindow(n, SW_RESTORE);
@@ -370,6 +499,7 @@ static void snapping(HWND n) {
     check(!dock, L"Windows edge docking is paused, so each drag has one outcome");
     drag({ midX - px(76) / 2 - px(6), w.top + pad }, false);
     check(IsZoomed(n) != 0, L"the maximize target maximizes");
+    hiding(n);
     ShowWindow(n, SW_RESTORE);
     Sleep(600);
 
@@ -393,13 +523,19 @@ static void snapping(HWND n) {
 
 static void island() {
     HWND bar = vitrine(L"Vitrine Bar"), is = vitrine(L"Vitrine Island");
-    check(clickOn(bar, L"island") && until([&] { return element(is, L"close") != nullptr; }), L"the island expands when clicked");
+    RECT m = mainScreen(), area{ m.left + (m.right - m.left) / 2 - 300, m.top, m.left + (m.right - m.left) / 2 + 300, m.top + 320 };
+    RECT b{};
+    until([&] { auto e = element(bar, L"island"); return e && SUCCEEDED(e->get_CurrentBoundingRectangle(&b)) && b.right > b.left; });
+    record(L"notch", area, 2600, [&] { click({ (b.left + b.right) / 2, (b.top + b.bottom) / 2 }); Sleep(1000); click({ m.left + (m.right - m.left) / 2, m.bottom - 260 }); });
+    check(until([&] { return !element(is, L"close"); }), L"a click beside the open notch shrinks it again");
+    Sleep(400);
+    check(clickOn(bar, L"island") && until([&] { return element(is, L"close") != nullptr; }), L"the notch grows into its panel when clicked");
     Sleep(700);
-    check(GetForegroundWindow() == is, L"the open island takes keyboard focus");
+    check(GetForegroundWindow() == is, L"the open notch takes keyboard focus");
     screenshot(L"island-media-empty");
     clickOn(is, L"tab:timer");
     Sleep(500);
-    check(clickOn(is, L"t5") && until([&] { return property(is, L"toggle") == L"Pause"; }), L"a timer starts from the island");
+    check(clickOn(is, L"t5") && until([&] { return property(is, L"toggle") == L"Pause"; }), L"a timer starts from the notch");
     screenshot(L"island-timer");
     clickOn(is, L"tab:system");
     Sleep(2600);
@@ -413,12 +549,12 @@ static void island() {
     key({ VK_CONTROL, VK_TAB });
     check(until([&] { return element(is, L"tab:media") != nullptr; }), L"Ctrl+Tab changes module");
     key({ VK_ESCAPE });
-    check(until([&] { return !element(is, L"close"); }), L"Escape collapses the island");
+    check(until([&] { return !element(is, L"close"); }), L"Escape shrinks the notch");
     Sleep(600);
     screenshot(L"island-compact-timer");
     key({ VK_CONTROL, VK_MENU, 'I' });
     bool open = until([&] { return element(is, L"close") != nullptr; });
-    check(open, L"Ctrl+Alt+I opens the island");
+    check(open, L"Ctrl+Alt+I opens the notch");
     clickOn(is, L"tab:timer");
     Sleep(200);
     clickOn(is, L"reset");
@@ -474,7 +610,7 @@ static void island() {
 
 static void panels() {
     HWND bar = vitrine(L"Vitrine Bar"), taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
-    clickOn(vitrine(L"Vitrine Dock"), L"tray");
+    clickOn(bar, L"tray");
     check(until([&] { return IsWindowVisible(taskbar) != 0; }), L"the tray button brings up Windows' notification icons");
     check(until([] { HWND h = FindWindowW(L"TopLevelWindowForOverflowXamlIsland", nullptr); return h && IsWindowVisible(h); }, 4000), L"the hidden icons open");
     Sleep(500); screenshot(L"tray");
@@ -490,7 +626,35 @@ static void panels() {
     Sleep(300);
     clickOn(bar, L"go");
     check(until([] { HWND h = vitrine(L"Menu"); return h && IsWindowVisible(h); }), L"bar menus open");
-    Sleep(300); screenshot(L"bar-menu"); key({ VK_ESCAPE });
+    Sleep(400); screenshot(L"bar-menu"); key({ VK_ESCAPE });
+    Sleep(300);
+    RECT m = mainScreen();
+    RECT c{};
+    if (auto e = element(bar, L"clock")) e->get_CurrentBoundingRectangle(&c);
+    record(L"calendar", { m.right - 420, m.top, m.right, m.top + 580 }, 2000, [&] { click({ (c.left + c.right) / 2, (c.top + c.bottom) / 2 }); Sleep(900); click({ m.left + 300, m.bottom - 260 }); });
+    until([] { return !shown(L"Calendar"); });
+}
+
+// The same parts in the light appearance, for the pictures.
+static void lightMode() {
+    HWND bar = vitrine(L"Vitrine Bar"), s = nullptr;
+    tell(L"--settings general");
+    until([&] { s = vitrine(L"Desktop Settings"); return s && IsWindowVisible(s); });
+    Sleep(600);
+    check(clickOn(s, L"choice:Appearance:light"), L"the light appearance can be chosen");
+    Sleep(700);
+    screenshot(L"light-settings");
+    key({ VK_ESCAPE });
+    clickOn(vitrine(L"Vitrine Dock"), L"start");
+    until([] { return shown(L"Start"); });
+    Sleep(1200);
+    screenshot(L"light-start");
+    key({ VK_ESCAPE });
+    Sleep(300);
+    clickOn(bar, L"clock"); Sleep(800); screenshot(L"light-calendar"); key({ VK_ESCAPE });
+    Sleep(300);
+    clickOn(bar, L"controls"); Sleep(700); screenshot(L"light-controls"); key({ VK_ESCAPE });
+    Sleep(300);
 }
 
 static std::vector<HWND> g_minimized; // other programs' windows, put back at the end
@@ -500,7 +664,7 @@ static void widgets(const std::wstring& package) {
     tell(L"--import \"" + package + L"\"");
     check(until([] { return GetFileAttributesW((g_data + L"\\widgets\\test.imported\\manifest.json").c_str()) != INVALID_FILE_ATTRIBUTES; }), L"a widget package is imported");
     HWND s = nullptr;
-    until([&] { s = vitrine(L"Vitrine settings"); return s && IsWindowVisible(s); });
+    until([&] { s = vitrine(L"Desktop Settings"); return s && IsWindowVisible(s); });
     Sleep(500);
     screenshot(L"settings-widgets");
     for (auto* w : { L"test.imported", L"vitrine.glance", L"vitrine.monitor" }) { tell(std::wstring(L"--place ") + w); Sleep(200); }
@@ -537,7 +701,7 @@ static void recovery() {
     TerminateProcess(p, 77);
     CloseHandle(p);
     if (taskbar) check(until([&] { return IsWindowVisible(taskbar) != 0; }, 3000), L"the taskbar comes back after a crash");
-    check(until([&] { auto now = processes(L"Vitrine.exe"); return now.size() == 1 && now[0] != ids[0] && shown(L"Vitrine Dock"); }, 15000), L"the guard restarts the shell after a crash");
+    check(until([&] { auto now = processes(L"Vitrine.exe"); return now.size() == 1 && now[0] != ids[0] && shown(L"Vitrine Bar"); }, 15000), L"the guard restarts the shell after a crash");
     Sleep(1500);
     HANDLE r = run(g_bin + L"\\VitrineGuard.exe", L"--restore --quiet");
     DWORD code = 99;
@@ -727,9 +891,10 @@ static int measure() {
     };
     frames(L"Nothing moving", [] { Sleep(3000); });
     HWND bar = vitrine(L"Vitrine Bar"), dock = vitrine(L"Vitrine Dock");
-    frames(L"Island open and close, 5 times", [&] { for (int i = 0; i < 5; ++i) { clickOn(bar, L"island"); Sleep(700); key({ VK_ESCAPE }); Sleep(600); } });
+    frames(L"Notch open and close, 5 times", [&] { for (int i = 0; i < 5; ++i) { clickOn(bar, L"island"); Sleep(700); key({ VK_ESCAPE }); Sleep(600); } });
     RECT d;
     GetWindowRect(dock, &d);
+    raise(L"Vitrine Dock");
     auto apps = elements(dock, L"app:");
     if (!apps.empty()) { RECT a = apps.front().second, b = apps.back().second; frames(L"Pointer across the dock, 6 times", [&] { for (int i = 0; i < 6; ++i) { glide({ a.left, (a.top + a.bottom) / 2 }, { b.right, (a.top + a.bottom) / 2 }, 40, 12); glide({ b.right, (a.top + a.bottom) / 2 }, { a.left, (a.top + a.bottom) / 2 }, 40, 12); } }); }
     wchar_t self[MAX_PATH];
@@ -784,7 +949,7 @@ int wmain(int argc, wchar_t** argv) {
     g_data = g_out + L"\\data";
     CreateDirectoryW(g_data.c_str(), nullptr);
     // Glass is what this tests, so it is on even where Windows' own transparency is off.
-    if (FILE* f = _wfopen((g_data + L"\\settings.json").c_str(), L"wb")) { fputs("{\"panels\":\"glass\"}", f); fclose(f); }
+    if (FILE* f = _wfopen((g_data + L"\\settings.json").c_str(), L"wb")) { fputs("{\"panels\":\"glass\",\"appearance\":\"dark\"}", f); fclose(f); }
     SetEnvironmentVariableW(L"VITRINE_TRACE", L"1");
     SetEnvironmentVariableW(L"VITRINE_DATA", g_data.c_str());
     if (!measuring) g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");
@@ -797,6 +962,7 @@ int wmain(int argc, wchar_t** argv) {
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
     island();
     panels();
+    lightMode();
     widgets(argc > 3 ? argv[3] : L"");
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
     fileManager();
