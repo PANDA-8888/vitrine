@@ -13,7 +13,7 @@ namespace {
 struct Page { const char* id; const char* icon; const wchar_t* title; uint32_t colour; };
 constexpr Page kPages[] = {
     { "network", "wifi", L"Network", 0x0A78FF }, { "bluetooth", "bluetooth", L"Bluetooth", 0x0A78FF },
-    { "display", "desktop", L"Displays", 0x0A84FF }, { "sound", "volume", L"Sound", 0xFF375F }, { "appearance", "moon", L"Appearance", 0x1C1C1E }, { "input", "search", L"Mouse & Keyboard", 0x8E8E93 }, { "power", "bolt", L"Power", 0x34C759 },
+    { "display", "desktop", L"Displays", 0x0A84FF }, { "sound", "volume", L"Sound", 0xFF375F }, { "appearance", "moon", L"Appearance", 0x1C1C1E }, { "input", "mouse", L"Mouse & Keyboard", 0x8E8E93 }, { "power", "bolt", L"Power", 0x34C759 },
     { "apps", "grid", L"Apps", 0x5E5CE6 }, { "defaults", "check", L"Default Apps", 0xFF9F0A }, { "storage", "drive", L"Storage", 0x8E8E93 },
     { "windows", "windows", L"More from Windows", 0x0078D4 }, { "about", "info", L"About", 0x8E8E93 },
 };
@@ -521,7 +521,8 @@ public:
         windowsLink(r, "disks", L"Disks and volumes", L"ms-settings:disksandvolumes");
     }
     void windows(Rows& r) {
-        r.note(L"These pages stay with Windows, because only Windows can change what is on them. Search finds them too.", 22);
+        r.p.t += 8;
+        r.note(L"Only Windows can change what is on these pages. Search finds them too.", 20);
         std::vector<const Place*> show;
         for (auto& p : kPlaces) if (p.uri) show.push_back(&p);
         r.group(show.size() * 42.f);

@@ -469,7 +469,7 @@ static void dockStates(HWND n) {
         return false;
     };
     check(pick(L"Hide from Dock") && until([&] { return dockId(L"notepad").empty(); }), L"an app can be hidden while it runs");
-    until([] { return slurp(g_data + L"\\settings.json").find("\"hidden\"") != std::string::npos; }, 2000);
+    until([] { return slurp(g_data + L"\\settings.json").find("otepad") != std::string::npos; }, 3000);
     check(slurp(g_data + L"\\settings.json").find("otepad") != std::string::npos, L"the hidden app is saved");
     std::vector<std::wstring> before;
     for (auto& [i, r] : elements(dock, L"app:")) before.push_back(i);
@@ -1131,6 +1131,7 @@ static void settingsApp() {
     if (!h) return;
     const std::pair<const wchar_t*, const wchar_t*> pages[] = { { L"network", L"networks" }, { L"bluetooth", L"adddevice" }, { L"display", L"resolution0" }, { L"sound", L"moresound" }, { L"appearance", L"choosewallpaper" }, { L"input", L"speed" }, { L"power", L"powermode" }, { L"apps", L"uninstall0" }, { L"defaults", L"replace:text" }, { L"storage", L"emptybin" }, { L"windows", L"place0" }, { L"about", L"update" } };
     for (auto& [page, has] : pages) {
+        tidy();
         bool ok = clickOn(h, (std::wstring(L"page:") + page).c_str()) && until([&] { return element(h, has) != nullptr; }, 25000);
         check(ok, std::wstring(L"Settings shows its page: ") + page);
         Sleep(1200);
@@ -1138,6 +1139,7 @@ static void settingsApp() {
     }
     int before = 0, after = 0;
     SystemParametersInfoW(SPI_GETMOUSESPEED, 0, &before, 0);
+    tidy();
     clickOn(h, L"page:input");
     Sleep(400);
     if (_wgetenv(L"GITHUB_ACTIONS")) { // a setting of Windows is only changed on a machine that is thrown away
@@ -1310,6 +1312,31 @@ static int measure() {
         bool hit = until([&] { return !elements(fw, L"item:").empty(); }, 60000);
         line(L"Search System32 for a file name: %s %llu ms after the last key (%llu ms typing)", hit ? L"first result" : L"nothing after", GetTickCount64() - typed, typed - s);
         PostMessageW(fw, WM_CLOSE, 0, 0);
+    }
+    // From the start of an app to its window on the screen, ours next to the one from Windows. Each is
+    // started three times. The first also loads files from disk, and the best of the rest is given.
+    struct Pair { const wchar_t* exe; const wchar_t* id; const wchar_t* other; const wchar_t* title; };
+    for (auto& p : { Pair{ L"VitrineText.exe", L"Vitrine.Text", L"notepad.exe", L"Notepad" }, Pair{ L"VitrineCalculator.exe", L"Vitrine.Calculator", L"calc.exe", L"Calculator" }, Pair{ L"VitrineSettings.exe", L"Vitrine.System", L"ms-settings:", L"Settings" }, Pair{ L"VitrineActivity.exe", L"Vitrine.Activity", L"taskmgr.exe", L"Task Manager" }, Pair{ L"VitrinePhotos.exe", L"Vitrine.Photos", nullptr, nullptr } }) {
+        auto time = [&](auto start, auto find) {
+            long long first = -1, best = -1;
+            for (int i = 0; i < 3; ++i) {
+                ULONGLONG from = GetTickCount64();
+                start();
+                HWND h = nullptr;
+                for (; GetTickCount64() - from < 12000; Sleep(5)) { h = find(); int cloaked = 0; if (h && IsWindowVisible(h) && SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && !cloaked) break; h = nullptr; }
+                if (!h) return std::wstring(L"not here");
+                long long took = static_cast<long long>(GetTickCount64() - from);
+                if (!i) first = took; else if (best < 0 || took < best) best = took;
+                Sleep(1200);
+                PostMessageW(h, WM_CLOSE, 0, 0);
+                until([&] { return !IsWindow(h) || !IsWindowVisible(h); }, 5000);
+                Sleep(1500);
+            }
+            return std::to_wstring(first) + L" ms, then " + std::to_wstring(best) + L" ms";
+        };
+        auto ours = time([&] { CloseHandle(run(g_bin + L"\\" + p.exe, L"")); }, [&] { return appWindow(p.id); });
+        auto theirs = p.other ? time([&] { ShellExecuteW(nullptr, L"open", p.other, nullptr, nullptr, SW_SHOWNORMAL); }, [&] { return newWindow(L"", p.title, 0); }) : std::wstring(L"not measured");
+        line(L"Start of %s: %s. Of the one from Windows: %s", p.exe, ours.c_str(), theirs.c_str());
     }
     HANDLE r = run(g_bin + L"\\VitrineGuard.exe", L"--restore --quiet");
     WaitForSingleObject(r, 30000);

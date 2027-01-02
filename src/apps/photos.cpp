@@ -92,6 +92,24 @@ Decoded decodeFile(const std::wstring& path) {
     return out;
 }
 
+// The average of the pixels that each new one covers.
+Pixels shrink(const Pixels& p, int most) {
+    if (!p || std::max(p->w, p->h) <= most) return p;
+    double k = static_cast<double>(std::max(p->w, p->h)) / most;
+    auto out = std::make_shared<lens::Image>();
+    out->w = std::max(1, static_cast<int>(p->w / k)); out->h = std::max(1, static_cast<int>(p->h / k));
+    out->px.resize(static_cast<size_t>(out->w) * out->h);
+    for (int y = 0; y < out->h; ++y) for (int x = 0; x < out->w; ++x) {
+        int x0 = static_cast<int>(x * k), y0 = static_cast<int>(y * k), x1 = std::clamp(static_cast<int>((x + 1) * k), x0 + 1, p->w), y1 = std::clamp(static_cast<int>((y + 1) * k), y0 + 1, p->h);
+        uint64_t s[4]{}, n = static_cast<uint64_t>(x1 - x0) * static_cast<uint64_t>(y1 - y0);
+        for (int b = y0; b < y1; ++b) for (int a = x0; a < x1; ++a) { uint32_t v = p->px[static_cast<size_t>(b) * p->w + a]; for (int c = 0; c < 4; ++c) s[c] += v >> (8 * c) & 255; }
+        uint32_t v = 0;
+        for (int c = 0; c < 4; ++c) v |= static_cast<uint32_t>(s[c] / n) << (8 * c);
+        out->px[static_cast<size_t>(y) * out->w + x] = v;
+    }
+    return out;
+}
+
 } // namespace
 
 class PhotosWindow;
@@ -191,7 +209,8 @@ public:
         background([path = p.path, online = p.online, size] {
             com_ptr<IShellItem> i;
             Pixels px;
-            if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItem), i.put_void()))) px = shellImage(i.get(), size, static_cast<SIIGBF>(online ? SIIGBF_RESIZETOFIT : SIIGBF_INCACHEONLY));
+            if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, __uuidof(IShellItem), i.put_void()))) px = shellImage(i.get(), size, static_cast<SIIGBF>(SIIGBF_THUMBNAILONLY | (online ? 0 : SIIGBF_INCACHEONLY)));
+            if (!px && online) px = shrink(decodeFile(path).px, size); // Windows can be set to show icons only
             post([path, px] { if (g_photos && px) { g_photos->thumbs[path] = px; g_photos->invalidate(); } });
         }, true);
         return nullptr;

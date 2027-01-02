@@ -608,7 +608,7 @@ public:
         auto round = [&](const std::string& id, const char* icon, const wchar_t* name, std::function<void()> f) { auto& c = ui.button(id, a.takeLeft(28, 2).inset(0, 1), icon, L"", std::move(f), { .iconSize = 15 }); c.name = c.tip = name; };
         round("previous", "up", L"Previous", [this] { next(true); });
         round("next", "down", L"Next", [this] { next(false); });
-        auto chip = [&](const std::string& id, const wchar_t* label, const wchar_t* name, bool& v) { auto& c = ui.button(id, a.takeLeft(34, 4).inset(0, 2), "", label, [&v, search] { v = !v; search(); }, { .filled = !v, .primary = v, .text = 12 }); c.name = c.tip = name; c.value = v ? L"On" : L"Off"; };
+        auto chip = [&](const std::string& id, const wchar_t* label, const wchar_t* name, bool& v) { auto& c = ui.button(id, a.takeLeft(44, 4).inset(0, 2), "", label, [&v, search] { v = !v; search(); }, { .filled = !v, .primary = v, .text = 12 }); c.name = c.tip = name; c.value = v ? L"On" : L"Off"; };
         a.l += 6;
         chip("case", L"Aa", L"Match case", matchCase);
         chip("word", L"ab|", L"Whole words", wholeWord);
