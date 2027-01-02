@@ -24,6 +24,7 @@ Get the `.exe` file under **Assets** on the release page. `SHA256SUMS.txt` besid
 - **Media.** Lists every Windows media session, switches between them and controls playback.
 - **Snap targets.** Drag any window to see targets and an exact preview. Drop on a target to apply it. Drop anywhere else for an ordinary move.
 - **Files.** Tabs, favorites, breadcrumbs, previews, real file operations with progress and the Recycle Bin. Search uses the Windows index and scans folders that are not indexed.
+- **Apps in place of the Windows ones.** Files, Settings, Text Editor, Calculator, Photos and Activity Monitor take the place of File Explorer, Windows Settings, Notepad, Calculator, Photos and Task Manager in the dock and in Start. Folders and Win+E open in Files while Vitrine runs. Each app has a switch under Settings, Default Apps to go back to the Windows one. Nothing from Windows is removed.
 - **Widgets.** Place, resize, configure, import, export and share. [Make your own](docs/WIDGETS.md) with JSON and images. Widgets cannot run code.
 - **Follows Windows.** Light and dark, high contrast and reduced transparency. Movement can be turned off, or made to follow Windows' animation setting. Panels can be glass or solid. Glass turns on Windows' transparency effects while Vitrine runs, and puts them back as they were when it closes. Everything works from the keyboard.
 
@@ -73,7 +74,9 @@ Known gaps:
 - With a maximized window, the top right corner does not bring the bar back, because that is where its own close button is.
 - The dock and bar are on the main screen only. Snap targets work on every screen.
 - In sign-in replacement mode, notification icons and toast notifications are not available.
-- The rest of Windows, such as Settings and app windows, keeps its own look.
+- The rest of Windows, such as other app windows, keeps its own look.
+- Windows lets only you choose what opens a type of file. To open text files and pictures from everywhere in Vitrine's apps, choose them once under Settings, Default Apps, **Change what opens files**.
+- Settings covers what people change often. For the rest it opens the right page of Windows' own Settings.
 
 ## Build
 

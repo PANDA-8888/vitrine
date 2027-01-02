@@ -350,13 +350,13 @@ public:
         r = r.inset(14, 12);
         if (!notice.empty()) ui.label(notice, r.takeBottom(20, 2), { 12, 500 });
         float w = (r.w() - 24) / 3;
-        auto box = [&](const wchar_t* name, const std::wstring& big, const std::wstring& small, const std::vector<float>& past, float most, Color c) {
+        auto box = [&](const wchar_t* name, const std::wstring& big, const std::wstring& fine, const std::vector<float>& past, float most, Color c) {
             RectF b = r.takeLeft(w, 12);
             Rows::sheet(ui, b);
             RectF in = b.inset(12, 9), head = in.takeTop(18, 4);
             ui.label(big, head.takeRight(100), { .size = 13, .weight = 600, .align = Align::End, .numeric = true });
             ui.label(name, head, { 12.5f, 550 });
-            ui.label(small, in.takeBottom(15, 3), { .size = 11, .numeric = true }, t.dim);
+            ui.label(fine, in.takeBottom(15, 3), { .size = 11, .numeric = true }, t.dim);
             std::vector<D2D1_POINT_2F> line;
             for (size_t i = 0; i < past.size(); ++i) line.push_back({ in.r - (past.size() - 1 - i) * in.w() / 59, in.b - 1 - std::clamp(past[i] / most, 0.f, 1.f) * (in.h() - 2) });
             ui.clip(in);

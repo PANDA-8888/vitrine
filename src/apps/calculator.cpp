@@ -197,9 +197,9 @@ public:
         r = r.inset(14, 0);
         r.b -= 14;
         RectF d = r.takeTop(whole() ? 84.f : 96.f, 8);
-        std::wstring big = expr.empty() ? L"0" : pretty(expr, whole() ? base : 10), small = !error.empty() ? widen(error) : above;
-        if (small.empty()) if (auto l = live(); !l.empty()) small = L"= " + pretty(l, whole() ? base : 10);
-        ui.label(small, d.takeTop(26).inset(4, 0), { .size = 15, .align = Align::End, .numeric = true }, error.empty() ? t.dim : t.bad);
+        std::wstring big = expr.empty() ? L"0" : pretty(expr, whole() ? base : 10), fine = !error.empty() ? widen(error) : above;
+        if (fine.empty()) if (auto l = live(); !l.empty()) fine = L"= " + pretty(l, whole() ? base : 10);
+        ui.label(fine, d.takeTop(26).inset(4, 0), { .size = 15, .align = Align::End, .numeric = true }, error.empty() ? t.dim : t.bad);
         float size = 44;
         while (size > 20 && Gfx::get().measure(big, { .size = size, .weight = 300, .numeric = true }) > d.w() - 8) size -= 2;
         float over = Gfx::get().measure(big, { .size = size, .weight = 300, .numeric = true }) - (d.w() - 8);
