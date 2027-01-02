@@ -584,7 +584,7 @@ float Ui::ease(const std::string& id, float to, float periodMs) {
     auto [it, fresh] = win.eased_.try_emplace(id);
     auto& g = it->second;
     if (fresh) g.value = to;
-    if (g.value != to || g.moving) if (g.step(to, periodMs * 1.2f)) win.nextFrame();
+    if (g.value != to || g.moving) if (g.step(to, periodMs * 1.2f / 1.15f)) win.nextFrame();
     return g.value;
 }
 

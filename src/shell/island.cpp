@@ -398,7 +398,7 @@ void Wave::level(float loud, bool still) {
         float wild = still ? .8f : .35f + .65f * static_cast<float>(rand()) / RAND_MAX;
         float h = std::max(.1f, (kHigh - 2.6f) * std::clamp(loud * shape[i] * wild * 1.25f, 0.f, 1.f)) * scale_ / 2;
         float x = (1.5f + i * (kWide - 3) / (kBars - 1)) * scale_, y = kHigh / 2 * scale_;
-        if (motion()) { springTo(lines_[i], L"Start", Num2{ x, y - h }, 165, .9f); springTo(lines_[i], L"End", Num2{ x, y + h }, 165, .9f); }
+        if (motion()) { springTo(lines_[i], L"Start", Num2{ x, y - h }, 190, .9f); springTo(lines_[i], L"End", Num2{ x, y + h }, 190, .9f); }
         else { lines_[i].Start({ x, y - h }); lines_[i].End({ x, y + h }); }
     }
 }

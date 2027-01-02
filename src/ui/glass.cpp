@@ -7,7 +7,7 @@ using namespace std::chrono;
 
 bool motion() { return !theme().reducedMotion; }
 // One tempo for everything that moves. Above 1 is slower.
-static constexpr float kPace = 1.35f;
+static constexpr float kPace = 1.35f / 1.15f;
 int ms(int v) { return motion() ? static_cast<int>(v * kPace) : 0; }
 
 template <class Anim, class V>
