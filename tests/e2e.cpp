@@ -299,6 +299,22 @@ static void clearDesktop() { // the test machine's own console windows would cov
     Sleep(600);
 }
 
+// GitHub's machines open notices and consoles of their own at any moment. They would cover the pictures.
+static void tidy() {
+    if (!_wgetenv(L"GITHUB_ACTIONS")) return;
+    DWORD shell = 0;
+    GetWindowThreadProcessId(GetShellWindow(), &shell);
+    EnumWindows([](HWND h, LPARAM p) -> BOOL {
+        wchar_t c[64] = {};
+        DWORD pid = 0;
+        GetClassNameW(h, c, 64);
+        GetWindowThreadProcessId(h, &pid);
+        if (IsWindowVisible(h) && pid != static_cast<DWORD>(p) && (!wcscmp(c, L"#32770") || !wcscmp(c, L"ConsoleWindowClass") || !wcscmp(c, L"CASCADIA_HOSTING_WINDOW_CLASS"))) ShowWindowAsync(h, SW_HIDE);
+        return TRUE;
+    }, static_cast<LPARAM>(shell));
+    Sleep(300);
+}
+
 static void startup() {
     clearDesktop();
     dressUp();
@@ -967,16 +983,18 @@ int wmain(int argc, wchar_t** argv) {
     if (measuring) return measure();
     startup();
     if (!shown(L"Vitrine Bar")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
+    tidy();
     HWND n = startMenu();
+    tidy();
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
     if (n) { ShowWindow(n, SW_MINIMIZE); Sleep(600); } // panels are easier to judge over the wallpaper
-    island();
-    panels();
-    lightMode();
+    tidy(); island();
+    tidy(); panels();
+    tidy(); lightMode();
     if (n) { ShowWindow(n, SW_RESTORE); Sleep(400); }
     widgets(argc > 3 ? argv[3] : L"");
     if (n) PostMessageW(n, WM_CLOSE, 0, 0);
-    fileManager();
+    tidy(); fileManager();
     recovery();
     for (size_t i = g_minimized.size(); i-- > 0;) if (IsWindow(g_minimized[i]) && IsIconic(g_minimized[i])) ShowWindowAsync(g_minimized[i], SW_RESTORE);
     wchar_t b[100];

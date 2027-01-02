@@ -278,7 +278,7 @@ struct Calendar : Flyout {
         RectF top = r.takeTop(150, 12);
         RectF day = card(top.takeLeft((top.w() - 12) / 2, 12));
         GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"dddd", b, 80, nullptr);
-        ui.label(b, day.takeTop(18), { 13, 600 }, t.bad);
+        ui.label(b, day.takeTop(18), { 13, 650 }, t.dark ? rgb(0xFF8A80) : t.bad); // lighter, to read on warm glass
         ui.label(std::to_wstring(now.wDay), day.takeTop(50), { .size = 42, .weight = 400, .numeric = true });
         GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"MMMM yyyy", b, 80, nullptr);
         ui.label(b, day.takeBottom(18), { 13, 500 }, t.dim);
