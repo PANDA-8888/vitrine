@@ -37,11 +37,11 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - the dock rises when the pointer rests at the bottom edge
 - the dock leaves when the pointer does
 - Start opens from the dock
-- Start lists installed apps: 178
+- Start lists installed apps
 - search narrows the list to 1
 - Notepad launches from search
 - Start closes after launching
-- Notepad appears in the dock as 
+- Notepad appears in the dock
 - dock marks the active app
 - clicking the active app minimizes it, and the dock shows that
 - clicking again restores and focuses it

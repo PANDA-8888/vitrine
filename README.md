@@ -10,7 +10,7 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 
 ![The desktop with the menu bar, the notch and the raised dock](docs/images/dock.png)
 
-![The open notch with processor and memory use](docs/images/notch.png)
+![The open notch with a running timer](docs/images/notch.png)
 
 ![The calendar panel over the desktop](docs/images/calendar.png)
 
