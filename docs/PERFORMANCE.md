@@ -62,6 +62,18 @@ GitHub's hosted machines have no graphics card. Windows draws in software there,
 
 Emulation adds memory of its own, which explains most of the difference between the two columns.
 
+## Start of the apps
+
+From the start to a window on the screen, on the same two machines with version 0.5.0. The first number is the first start, the second the better of two more. The clock has steps of 16 ms.
+
+| | Windows 11, Arm: ours | the one from Windows | Server 2025, x64: ours | the one from Windows |
+| --- | --- | --- | --- | --- |
+| Text Editor, Notepad | 141, 78 ms | 219, 172 ms | 110, 78 ms | 78, 47 ms (the old, classic Notepad) |
+| Calculator | 78, 79 ms | 1172, 343 ms | 78, 78 ms | 2843, 266 ms |
+| Settings | 78, 78 ms | 1875, 329 ms | 94, 78 ms | 2547, 454 ms |
+| Activity Monitor, Task Manager | 78, 79 ms | 875, 235 ms | 78, 62 ms | 656, 328 ms |
+| Photos | 78, 78 ms | not measured | 79, 63 ms | not measured |
+
 ## How it is measured
 
 - Processor time is the difference in kernel and user time over 30 seconds, starting 15 seconds after launch.

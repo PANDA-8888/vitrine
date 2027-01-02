@@ -14,6 +14,8 @@ Get the `.exe` file under **Assets** on the release page. `SHA256SUMS.txt` besid
 
 ![The calendar panel over the desktop](docs/images/calendar.png)
 
+![Settings, Text Editor, Activity Monitor, Photos and Calculator](docs/images/apps.png)
+
 ## What it does
 
 - **Dock.** Hidden until the pointer rests at the bottom edge, then it slides up and its icons grow under the pointer. Launch, switch, drag to reorder, pin or hide. Running and minimized apps each have their own marker. It can also stay visible.

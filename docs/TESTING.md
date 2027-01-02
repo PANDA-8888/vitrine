@@ -26,7 +26,7 @@ This is about version 0.1.0. Later versions have not been through these tests on
 
 ## What passes
 
-2 January 2027, version 0.4.0: 110 of 110 desktop checks on the x64 server and 109 of 109 on Windows 11 on Arm, the install and uninstall checks, and the unit tests. Windows' own animation setting is off during these tests, and Vitrine's movement is on. The music player in them is a small test program that answers slowly on purpose.
+2 January 2027, version 0.5.0: 165 of 165 desktop checks on the x64 server and 164 of 164 on Windows 11 on Arm, the install and uninstall checks, and the unit tests. Windows' own animation setting is off during these tests, and Vitrine's movement is on. The music player in them is a small test program that answers slowly on purpose.
 
 - dock, bar and notch open
 - recovery guard is running
@@ -139,6 +139,36 @@ This is about version 0.1.0. Later versions have not been through these tests on
 - transparency effects that were off are on while it runs and off after it closes
 - transparency effects that were on are on while it runs and on after it closes
 
+The apps in place of the Windows ones:
+
+- the editor shows the file in a tab
+- what is typed is saved with the line ends of the file
+- the encoding of the file is kept
+- undo works after saving
+- unsaved text and open tabs are there again after a restart
+- 12*(3+4) gives 84
+- the calculator changes to Scientific: Mode
+- the calculator changes to Programmer: Mode
+- the calculator changes to Convert: Mode
+- Photos shows the pictures of a folder
+- a picture opens large
+- the arrow key shows the next picture
+- Activity Monitor lists what runs
+- search finds one process by its number
+- it asks before it ends a program
+- Force Quit ends it
+- Settings shows its pages
+- a slider changes the pointer speed in Windows
+- search finds a setting
+- Enter opens the first result
+- a folder that another program opens is shown by Files
+- Win+E opens Files
+- the switch is there: replace:text
+- the switch is there: replace:files
+- switched off, the Windows app is back in the dock
+- and folders open in Explorer again
+- switched on, ours take their places again
+
 ## Not tested yet
 
 - The test run on a real graphics card since version 0.1.0, and the bar over games
@@ -146,7 +176,8 @@ This is about version 0.1.0. Later versions have not been through these tests on
 - Glass over white windows on a real graphics card
 - Screens that are connected or removed while Vitrine runs
 - Replacing Explorer at a real sign-in, and holding Shift to skip it
-- Sound, Wi-Fi, Bluetooth and battery controls with real hardware
+- Sound, Wi-Fi, Bluetooth, brightness and battery controls with real hardware, also in Settings
+- Changing the resolution and uninstalling an app from Settings
 - High contrast and reduced motion, beyond reading the code
 - A screen reader session, although every check above finds controls through UI Automation
 - A clean Windows 11 installation on x64
