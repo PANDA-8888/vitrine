@@ -11,6 +11,8 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 
 ## On a real PC
 
+This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a real PC yet.
+
 1 January 2027, Windows 11 Home 25H2 on x64 with a GeForce RTX 2080 Ti, a 4K screen at 150% and a second screen at 100%. The PC was in daily use, not a clean installation. Builds were release candidates of 0.1.0.
 
 | Windows transparency effects | Result |
@@ -24,19 +26,22 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 
 ## What passes on both
 
-1 January 2027: 73 of 73 desktop checks on each machine, the install and uninstall checks, and the unit tests.
+2 January 2027, version 0.2.0: 86 of 86 desktop checks on each machine, the install and uninstall checks, and the unit tests.
 
-- dock, bar and island open
+- dock, bar and notch open
 - recovery guard is running
 - Windows taskbar is hidden
 - dock shows installed pinned apps
-- bar and dock reserve screen space
+- the bar keeps its strip and the dock takes none
+- the dock slides away by itself
+- the dock rises when the pointer rests at the bottom edge
+- the dock leaves when the pointer does
 - Start opens from the dock
-- Start lists installed apps
+- Start lists installed apps: 178
 - search narrows the list to 1
 - Notepad launches from search
 - Start closes after launching
-- Notepad appears in the dock
+- Notepad appears in the dock as 
 - dock marks the active app
 - clicking the active app minimizes it, and the dock shows that
 - clicking again restores and focuses it
@@ -51,17 +56,26 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 - snap targets appear during a drag and do not take focus
 - left half
 - targets disappear after the drop
-- bottom right quarter
+- bottom right quarter: got 964,560 948x512
 - dropping outside finishes the ordinary move
 - Escape cancels the drag without snapping
 - Windows edge docking is paused, so each drag has one outcome
 - the maximize target maximizes
-- the island expands when clicked
-- the open island takes keyboard focus
-- a timer starts from the island
+- a maximized window fills the screen and the bar and notch leave
+- the bar and notch return when the pointer rests at the top edge
+- the returned bar can be used
+- the bar stays while its panel is open
+- they leave again with the pointer
+- they stay once the window is smaller again
+- and the bar has its strip of the screen back
+- maximizing without a drag hides them too
+- a click beside the open notch shrinks it again
+- the notch grows into its panel when clicked
+- the open notch takes keyboard focus
+- a timer starts from the notch
 - Ctrl+Tab changes module
-- Escape collapses the island
-- Ctrl+Alt+I opens the island
+- Escape shrinks the notch
+- Ctrl+Alt+I opens the notch
 - both media sessions are discovered
 - switching sessions shows the other player
 - pause reaches the player and its state comes back
@@ -72,6 +86,7 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 - the control panel opens from the bar
 - the calendar opens from the clock
 - bar menus open
+- the light appearance can be chosen
 - a widget package is imported
 - widgets are placed on the desktop
 - widgets show on the desktop when windows are minimized
@@ -89,7 +104,7 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 - the Recycle Bin holds it
 - a file added by another program appears
 - search finds files in subfolders that are not indexed
-- search stays inside the chosen folder
+- search stays inside the chosen folder: 2 results
 - opening another folder adds a tab to the same window
 - closing the window ends the process
 - one shell process is running
@@ -102,6 +117,7 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 
 ## Not tested yet
 
+- Version 0.2.0 on a real graphics card, and its bar over games
 - Glass over white windows on a real graphics card
 - Screens that are connected or removed while Vitrine runs
 - Replacing Explorer at a real sign-in, and holding Shift to skip it

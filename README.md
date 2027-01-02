@@ -1,6 +1,6 @@
 # Vitrine
 
-A native glass desktop shell for Windows 11: a dock, a slim top bar with a live island, snap targets for real windows, a file manager and desktop widgets. C++20, Win32 and Windows Composition. No browser runtime, no background services.
+A native desktop shell for Windows 11 with the calm look and motion of a Mac: a menu bar with a notch, a dock that stays out of the way, snap targets for real windows, a file manager and desktop widgets. C++20, Win32 and Windows Composition. No browser runtime, no background services.
 
 ### [⬇ Download the latest installer for Windows 11 x64](https://github.com/PANDA-8888/vitrine/releases/latest)
 
@@ -8,25 +8,29 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 
 > The installer is not code signed yet, so Windows SmartScreen may say "Windows protected your PC". Compare the checksum, then choose **More info** and **Run anyway** if you want to go on.
 
-![The dock, the top bar and the settings window in glass over a blue wallpaper](docs/images/settings.png)
+![The desktop with the menu bar, the notch and the raised dock](docs/images/dock.png)
 
-![The open island with processor and memory use](docs/images/island.png)
+![The open notch with processor and memory use](docs/images/notch.png)
+
+![The calendar panel over the desktop](docs/images/calendar.png)
 
 ## What it does
 
-- **Dock.** Start, pinned and running apps and a compact tray in one glass band. Launch, switch, drag to reorder, pin, unpin or hide. Running, active and minimized apps each have their own marker.
+- **Dock.** Hidden until the pointer rests at the bottom edge, then it slides up and its icons grow under the pointer. Launch, switch, drag to reorder, pin or hide. Running and minimized apps each have their own marker. It can also stay visible.
+- **Menu bar.** The Windows menu, menus for the app in front, sound, network, battery, controls and the clock with its calendar.
+- **Notch.** A black notch in the middle of the bar. It shows playing media or a running timer, and grows into a panel with media, timer, system and widget pages when clicked. You choose the pages.
+- **Full screen.** When an app is maximized or full screen, the bar and the notch slide away. They come back when the pointer rests at the top edge.
 - **Start.** Searches and launches the apps that are really installed.
-- **Top bar and island.** Menus, sound, network, battery, date and time. The island in the centre opens into media, timer, system and widget modules. You choose which modules it has, their order and what it shows when closed.
 - **Media.** Lists every Windows media session, switches between them and controls playback.
 - **Snap targets.** Drag any window to see targets and an exact preview. Drop on a target to apply it. Drop anywhere else for an ordinary move.
 - **Files.** Tabs, favorites, breadcrumbs, previews, real file operations with progress and the Recycle Bin. Search uses the Windows index and scans folders that are not indexed.
 - **Widgets.** Place, resize, configure, import, export and share. [Make your own](docs/WIDGETS.md) with JSON and images. Widgets cannot run code.
-- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Settings can also keep the panels always glass or always solid. Everything works from the keyboard.
+- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Panels can be glass or solid. Everything works from the keyboard.
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Alt+Space | Start (Ctrl+Alt+S if another app already uses it) |
-| Ctrl+Alt+I | Island |
+| Ctrl+Alt+I | Notch |
 | Ctrl+Alt+D | Dock |
 | Ctrl+Alt+M | Bar menus |
 | Ctrl+Alt+F | Search files |
@@ -35,7 +39,7 @@ Get `Vitrine-<version>-x64-setup.exe` from the release page. `SHA256SUMS.txt` be
 
 Run the installer. It needs no administrator rights and installs for your account only. Vitrine runs beside Explorer: it hides the Windows taskbar while it is open and brings it back when you quit. Starting at sign-in is optional.
 
-To leave, open the logo menu on the bar and choose Quit, or uninstall Vitrine in Windows Settings under Apps.
+To leave, open the Windows menu on the bar and choose **Return to the Windows Taskbar**, or uninstall Vitrine in Windows Settings under Apps.
 
 ## Supported editions
 
@@ -66,6 +70,7 @@ This is an early version. [docs/TESTING.md](docs/TESTING.md) says what has been 
 Known gaps:
 
 - The Windows key still opens the Windows Start menu. Use Ctrl+Alt+Space.
+- With a maximized window, the top right corner does not bring the bar back, because that is where its own close button is.
 - The dock and bar are on the main screen only. Snap targets work on every screen.
 - In sign-in replacement mode, notification icons and toast notifications are not available.
 - The rest of Windows, such as Settings and app windows, keeps its own look.
@@ -86,4 +91,4 @@ Programs land in `build\bin`. The installer is built with [Inno Setup](https://j
 
 ## License
 
-[MIT](LICENSE). Includes [miniz](third_party/miniz/LICENSE), also MIT.
+[MIT](LICENSE). Includes [miniz](third_party/miniz/LICENSE), also MIT, and the [Inter](third_party/inter/OFL.txt) typeface under the SIL Open Font License. Vitrine is not made by or connected to Microsoft or Apple.
