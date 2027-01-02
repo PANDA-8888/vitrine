@@ -957,7 +957,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!g_uia) { say(L"FAIL", L"UI Automation is not available"); return 1; }
     if (measuring) return measure();
     startup();
-    if (!shown(L"Vitrine Dock")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
+    if (!shown(L"Vitrine Bar")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
     HWND n = startMenu();
     if (n) { dockStates(n); snapping(n); } else skip(L"dock states and snapping need Notepad");
     island();
