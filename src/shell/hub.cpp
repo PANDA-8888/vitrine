@@ -6,6 +6,7 @@
 #include <winrt/windows.networking.connectivity.h>
 #include <winrt/windows.storage.streams.h>
 #include <shcore.h>
+#include <atomic>
 
 namespace vt {
 
@@ -26,7 +27,12 @@ double TimerState::remaining() const {
 
 struct AudioEvents : implements<AudioEvents, IAudioEndpointVolumeCallback, IMMNotificationClient> {
     std::function<void(bool deviceChanged)> changed;
-    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA) noexcept override { post([c = changed] { c(false); }); return S_OK; }
+    std::shared_ptr<std::atomic<bool>> waiting = std::make_shared<std::atomic<bool>>(false);
+    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA) noexcept override {
+        // A drag on the volume sends a message for every step. One reading covers all that wait.
+        if (!waiting->exchange(true)) post([c = changed, w = waiting] { *w = false; c(false); });
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) noexcept override {
         if (flow == eRender && role == eMultimedia) post([c = changed] { c(true); });
         return S_OK;
@@ -64,10 +70,22 @@ struct Hub::Impl {
 
     wmc::GlobalSystemMediaTransportControlsSessionManager manager{ nullptr };
     event_token sessionsChanged{}, currentChanged{};
-    std::vector<wmc::GlobalSystemMediaTransportControlsSession> live;
-    struct Tokens { event_token a, b, c; };
-    std::vector<Tokens> tokens;
+    // Every call into a player crosses to another process and can take long, or let other work in while it
+    // waits. So all of them are made from background threads, on copies of these lists.
+    using Session = wmc::GlobalSystemMediaTransportControlsSession;
+    std::vector<std::pair<std::wstring, Session>> live; // by app id
+    struct Listening { Session session{ nullptr }; event_token a{}, b{}, c{}; };
+    std::vector<Listening> listening;
     bool mediaOn = false, mediaBusy = false, mediaAgain = false;
+    bool listenAgain = true;  // the set of players changed
+    bool propsAgain = true;   // a title or a cover may have changed, not only the time
+    Timer mediaPause;
+
+    // A seek in progress: the wanted place counts until the player reports it.
+    std::wstring seekId, seekTitle;
+    double seekTo = 0;
+    ULONGLONG seekAt = 0;
+    bool seekBusy = false, seekAgain = false;
 
     FILETIME idle{}, kernel{}, user{};
 };
@@ -196,26 +214,41 @@ void Hub::update() {
 
     if (startMedia) {
         im.mediaOn = true;
+        im.listenAgain = im.propsAgain = true;
         struct Refresh {
             static void run(Hub* h) {
                 auto& i = *h->impl_;
                 if (!i.mediaOn || !i.manager) return;
                 if (i.mediaBusy) { i.mediaAgain = true; return; }
                 i.mediaBusy = true;
-                std::wstring chosen = h->selected_;
-                std::map<std::wstring, std::pair<std::wstring, Pixels>> known;
-                for (auto& s : h->sessions) known[s.id] = { s.title + L"\n" + s.artist, s.art };
-                background([h, manager = i.manager, chosen, known] {
+                bool props = std::exchange(i.propsAgain, false), relisten = std::exchange(i.listenAgain, false);
+                std::map<std::wstring, MediaSession> known;
+                for (auto& s : h->sessions) known[s.id] = s;
+                background([h, manager = i.manager, known, props, relisten, old = relisten ? std::exchange(i.listening, {}) : std::vector<Impl::Listening>{}]() mutable {
                     std::vector<MediaSession> out;
-                    std::vector<wmc::GlobalSystemMediaTransportControlsSession> live;
+                    std::vector<std::pair<std::wstring, Impl::Session>> live;
+                    std::vector<Impl::Listening> listening;
                     std::wstring current;
+                    for (auto& o : old) try {
+                        o.session.PlaybackInfoChanged(o.a);
+                        o.session.MediaPropertiesChanged(o.b);
+                        o.session.TimelinePropertiesChanged(o.c);
+                    } catch (const hresult_error&) {} // that player is gone
+                    old.clear();
                     try {
                         if (auto c = manager.GetCurrentSession()) current = c.SourceAppUserModelId();
                         for (auto s : manager.GetSessions()) {
                             try {
+                                if (relisten) {
+                                    auto all = [h](auto&&, auto&&) { post([h] { h->impl_->propsAgain = true; run(h); }); };
+                                    auto time = [h](auto&&, auto&&) { post([h] { run(h); }); };
+                                    listening.push_back({ s, s.PlaybackInfoChanged(all), s.MediaPropertiesChanged(all), s.TimelinePropertiesChanged(time) });
+                                }
                                 MediaSession m;
                                 m.id = s.SourceAppUserModelId();
-                                m.app = appName(m.id);
+                                auto k = known.find(m.id);
+                                bool seen = k != known.end();
+                                m.app = seen ? k->second.app : appName(m.id);
                                 auto info = s.GetPlaybackInfo();
                                 m.playing = info.PlaybackStatus() == wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
                                 auto c = info.Controls();
@@ -231,39 +264,43 @@ void Hub::update() {
                                     if (age > 0 && age < 86400) m.position += age;
                                 }
                                 m.canSeek = c.IsPlaybackPositionEnabled() && m.duration > 0;
-                                auto p = s.TryGetMediaPropertiesAsync().get();
-                                m.title = p.Title();
-                                m.artist = p.Artist().empty() ? p.AlbumArtist() : p.Artist();
-                                auto k = known.find(m.id);
-                                if (k != known.end() && k->second.first == m.title + L"\n" + m.artist && k->second.second) m.art = k->second.second;
-                                else if (auto ref = p.Thumbnail()) {
-                                    auto stream = ref.OpenReadAsync().get();
-                                    com_ptr<IStream> com;
-                                    if (SUCCEEDED(CreateStreamOverRandomAccessStream(static_cast<::IUnknown*>(get_abi(stream)), __uuidof(IStream), com.put_void()))) m.art = bareCover(m.id, pixelsFromStream(com.get(), 256));
+                                if (seen && !props && !relisten) { m.title = k->second.title; m.artist = k->second.artist; m.art = k->second.art; }
+                                else {
+                                    auto p = s.TryGetMediaPropertiesAsync().get();
+                                    m.title = p.Title();
+                                    m.artist = p.Artist().empty() ? p.AlbumArtist() : p.Artist();
+                                    if (seen && k->second.title == m.title && k->second.artist == m.artist && k->second.art) m.art = k->second.art;
+                                    else if (auto ref = p.Thumbnail()) {
+                                        auto stream = ref.OpenReadAsync().get();
+                                        com_ptr<IStream> com;
+                                        if (SUCCEEDED(CreateStreamOverRandomAccessStream(static_cast<::IUnknown*>(get_abi(stream)), __uuidof(IStream), com.put_void()))) m.art = bareCover(m.id, pixelsFromStream(com.get(), 256));
+                                    }
                                 }
+                                live.push_back({ m.id, s });
                                 out.push_back(std::move(m));
-                                live.push_back(s);
                             } catch (const hresult_error&) {} // the player closed while being read
                         }
                     } catch (const hresult_error& e) { log(L"media sessions: %08X", static_cast<unsigned>(e.code())); }
-                    post([h, out, live, current] {
+                    post([h, out = std::move(out), live = std::move(live), listening = std::move(listening), current, relisten]() mutable {
                         auto& im2 = *h->impl_;
-                        im2.mediaBusy = false;
+                        if (relisten) im2.listening = std::move(listening);
+                        // Players can report many times a second. They are read at most about eight times.
+                        im2.mediaPause.start(120, [h] {
+                            auto& i3 = *h->impl_;
+                            i3.mediaBusy = false;
+                            if (std::exchange(i3.mediaAgain, false)) run(h);
+                        }, false, 20);
                         if (!im2.mediaOn) return;
-                        for (size_t n = 0; n < im2.live.size(); ++n) try {
-                            im2.live[n].PlaybackInfoChanged(im2.tokens[n].a);
-                            im2.live[n].MediaPropertiesChanged(im2.tokens[n].b);
-                            im2.live[n].TimelinePropertiesChanged(im2.tokens[n].c);
-                        } catch (const hresult_error&) {}
-                        im2.live = live;
-                        im2.tokens.clear();
-                        auto again = [h](auto&&, auto&&) { post([h] { run(h); }); };
-                        for (auto& s : im2.live) im2.tokens.push_back({ s.PlaybackInfoChanged(again), s.MediaPropertiesChanged(again), s.TimelinePropertiesChanged(again) });
-                        h->sessions = out;
+                        im2.live = std::move(live);
+                        if (im2.seekAt) for (auto& s : out) if (s.id == im2.seekId) {
+                            double since = (GetTickCount64() - im2.seekAt) / 1000.0, want = im2.seekTo + (s.playing ? since : 0);
+                            if (s.title != im2.seekTitle || since > 2.5 || (!im2.seekBusy && std::abs(s.position - want) < 1.5)) im2.seekAt = 0; // arrived, or refused
+                            else { s.position = want; s.stamp = GetTickCount64(); }
+                        }
+                        h->sessions = std::move(out);
                         // The system's current session leads unless the user picked another one.
                         std::stable_sort(h->sessions.begin(), h->sessions.end(), [&](auto& a, auto& b) { return (a.id == current) > (b.id == current); });
                         h->notify("media");
-                        if (std::exchange(im2.mediaAgain, false)) run(h);
                     });
                 });
             }
@@ -276,7 +313,7 @@ void Hub::update() {
                     auto& i = *impl_;
                     if (i.manager) return;
                     i.manager = m;
-                    i.sessionsChanged = m.SessionsChanged([this](auto&&, auto&&) { post([this] { Refresh::run(this); }); });
+                    i.sessionsChanged = m.SessionsChanged([this](auto&&, auto&&) { post([this] { impl_->listenAgain = true; Refresh::run(this); }); });
                     i.currentChanged = m.CurrentSessionChanged([this](auto&&, auto&&) { post([this] { Refresh::run(this); }); });
                     Refresh::run(this);
                 });
@@ -335,7 +372,8 @@ void Hub::powerChanged() { if (running_.count("battery")) { sampleBattery(); not
 void Hub::setVolume(float v) {
     auto& e = impl_->endpoint;
     if (!e) return;
-    e->SetMasterVolumeLevelScalar(std::clamp(v, 0.f, 1.f), nullptr);
+    volume = std::clamp(v, 0.f, 1.f);
+    e->SetMasterVolumeLevelScalar(volume, nullptr);
     if (muted && v > 0) e->SetMute(FALSE, nullptr);
 }
 float Hub::loudness() const {
@@ -351,16 +389,45 @@ const MediaSession* Hub::media() const {
 void Hub::selectMedia(const std::wstring& id) { selected_ = id; notify("media"); }
 
 void Hub::mediaCommand(const std::string& cmd, double v) {
+    if (cmd == "seek") { seek(v); return; }
     auto* m = media();
     if (!m) return;
-    for (auto& s : impl_->live) {
-        try {
-            if (s.SourceAppUserModelId() != m->id) continue;
+    for (auto& [id, s] : impl_->live) if (id == m->id) {
+        background([cmd, s = s] {
             if (cmd == "toggle") s.TryTogglePlayPauseAsync();
             else if (cmd == "next") s.TrySkipNextAsync();
             else if (cmd == "previous") s.TrySkipPreviousAsync();
-            else if (cmd == "seek") s.TryChangePlaybackPositionAsync(static_cast<int64_t>(v * 1e7));
-        } catch (const hresult_error& e) { log(L"media command failed: %08X", static_cast<unsigned>(e.code())); }
+        });
+        return;
+    }
+}
+
+// The picture moves at once. The player gets one request at a time, and always the latest place.
+void Hub::seek(double v) {
+    auto* m = media();
+    if (!m || !m->canSeek) return;
+    auto& i = *impl_;
+    i.seekId = m->id;
+    i.seekTitle = m->title;
+    i.seekTo = std::clamp(v, 0.0, m->duration);
+    i.seekAt = GetTickCount64();
+    for (auto& s : sessions) if (s.id == i.seekId) { s.position = i.seekTo; s.stamp = i.seekAt; }
+    sendSeek();
+    notify("media");
+}
+void Hub::sendSeek() {
+    auto& i = *impl_;
+    if (i.seekBusy) { i.seekAgain = true; return; }
+    i.seekAgain = false;
+    for (auto& [id, s] : i.live) if (id == i.seekId) {
+        i.seekBusy = true;
+        background([this, s = s, to = static_cast<int64_t>(i.seekTo * 1e7)] {
+            try {
+                auto op = s.TryChangePlaybackPositionAsync(to);
+                op.wait_for(std::chrono::seconds(1)); // a player that never answers must not block the next one
+            } catch (const hresult_error& e) { log(L"seek failed: %08X", static_cast<unsigned>(e.code())); }
+            post([this] { impl_->seekBusy = false; if (impl_->seekAgain) sendSeek(); });
+        });
         return;
     }
 }

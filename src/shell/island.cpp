@@ -61,7 +61,8 @@ struct MediaModule : Module {
         if (m->duration > 0) {
             RectF line = r.takeTop(16);
             float pos = static_cast<float>(m->now());
-            if (m->canSeek) ui.slider("seek", line.inset(-8, 0), L"Position", pos, 0, static_cast<float>(m->duration), [](float v) { Hub::get().mediaCommand("seek", v); });
+            auto seek = [](float v) { Hub::get().seek(v); };
+            if (m->canSeek) { if (auto at = ui.held("seek")) pos = *at; ui.slider("seek", line.inset(-8, 0), L"Position", pos, 0, static_cast<float>(m->duration), seek, seek); }
             else ui.progress(RectF::xywh(line.l, line.cy() - 2, line.w(), 4), pos / static_cast<float>(m->duration), t.accent);
             RectF times = r; times.b = times.t + 14;
             ui.text(clockText(pos), times, t.dim, { .size = 11, .numeric = true });
@@ -310,7 +311,7 @@ RectF Island::target() const {
 void Island::animate(bool animated) {
     RectF r = target();
     // Opening has a little life in it, closing settles without going past.
-    float damping = expanded_ ? .76f : hint_ ? .7f : .92f, period = expanded_ ? 430.f : 380.f;
+    float damping = expanded_ ? .84f : hint_ ? .8f : 1.f, period = expanded_ ? 440.f : 420.f;
     glass->setRect({ r.l * scale, (r.t - kOver) * scale, r.r * scale, r.b * scale }, animated, damping, period);
     glass->setRadius((expanded_ ? kOpenR : hint_ ? kRestR + 2 : kRestR) * scale, animated, period);
     glass->setShadow(expanded_ ? 1.f : 0.f, animated ? (expanded_ ? 260 : 160) : 0);
@@ -318,7 +319,7 @@ void Island::animate(bool animated) {
     fadeTo(compact_.visual, expanded_ ? 0.f : 1.f, animated ? (expanded_ ? 90 : 280) : 0);
     page_.CenterPoint({ kWidth / 2 * scale, kOver * scale, 0 });
     float shrink = expanded_ ? 1.f : .86f;
-    if (animated && motion()) springTo(page_, L"Scale", Num3{ shrink, shrink, 1 }, period, expanded_ ? .8f : 1);
+    if (animated && motion()) springTo(page_, L"Scale", Num3{ shrink, shrink, 1 }, period, expanded_ ? .9f : 1);
     else { page_.StopAnimation(L"Scale"); page_.Scale({ shrink, shrink, 1 }); }
 }
 
@@ -397,7 +398,7 @@ void Wave::level(float loud, bool still) {
         float wild = still ? .8f : .35f + .65f * static_cast<float>(rand()) / RAND_MAX;
         float h = std::max(.1f, (kHigh - 2.6f) * std::clamp(loud * shape[i] * wild * 1.25f, 0.f, 1.f)) * scale_ / 2;
         float x = (1.5f + i * (kWide - 3) / (kBars - 1)) * scale_, y = kHigh / 2 * scale_;
-        if (motion()) { springTo(lines_[i], L"Start", Num2{ x, y - h }, 210, .9f); springTo(lines_[i], L"End", Num2{ x, y + h }, 210, .9f); }
+        if (motion()) { springTo(lines_[i], L"Start", Num2{ x, y - h }, 165, .9f); springTo(lines_[i], L"End", Num2{ x, y + h }, 165, .9f); }
         else { lines_[i].Start({ x, y - h }); lines_[i].End({ x, y + h }); }
     }
 }
@@ -456,7 +457,8 @@ void Island::toggle(bool keyboard) {
     if (expanded_) { collapse(); return; }
     if (flyoutRecentlyClosed("island")) return;
     Edges::get().reveal(true);
-    closeMenu();
+    closeMenu(false);
+    dismissFlyout();
     expanded_ = true;
     brief_.stop();
     activity_.clear();
@@ -473,7 +475,7 @@ void Island::toggle(bool keyboard) {
 static ULONGLONG g_collapsed;
 bool flyoutRecentlyClosed(const std::string& name) { return name == "island" && GetTickCount64() - g_collapsed < 250; }
 
-void Island::collapse() {
+void Island::collapse(bool giveBack) {
     if (!expanded_) return;
     expanded_ = false;
     g_collapsed = GetTickCount64();
@@ -482,7 +484,7 @@ void Island::collapse() {
     subscribe();
     paintCompact();
     animate();
-    if (GetForegroundWindow() == hwnd) if (auto h = Apps::get().active; h && h != hwnd) SetForegroundWindow(h);
+    if (giveBack && GetForegroundWindow() == hwnd) if (auto h = Apps::get().active; h && h != hwnd) SetForegroundWindow(h);
 }
 
 void Island::show(const std::string& id) {

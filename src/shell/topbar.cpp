@@ -91,8 +91,10 @@ void TopBar::onPointer(float x, float y) {
     Shell::get().island.hint(c && c->id == "island");
     // With one menu open, moving along the bar opens the next.
     static const std::set<std::string> menus = { "menu", "app", "file", "edit", "view", "go", "window" };
-    if (c && menuOpen() && menus.count(open_) && menus.count(c->id) && c->id != open_) openMenu(c->id);
+    if (!c || c->id == open_ || !press.empty()) return;
+    if (menuOpen() && menus.count(open_) && menus.count(c->id)) { openMenu(c->id); hovered_ = true; }
 }
+void TopBar::onBackground(float, float, bool) { closeMenu(); dismissFlyout(true); Shell::get().island.collapse(); }
 void TopBar::onLeave() { Shell::get().island.hint(false); }
 
 void TopBar::paint(Ui& ui) {
@@ -197,11 +199,11 @@ static std::function<void()> send(HWND h, std::vector<WORD> keys) {
 void TopBar::openMenu(const std::string& id) {
     auto* c = find(id);
     if (!c) return;
-    if (menuOpen() && open_ == id) { closeMenu(); return; } // the second click closes it
+    if (menuOpen() && open_ == id) { if (!std::exchange(hovered_, false)) closeMenu(); return; } // the second click closes it
     RECT r = toScreen(c->r);
     POINT at{ r.left, r.bottom + px(1) };
     std::vector<MenuItem> m;
-    if (id == "tray") { openTray(); return; }
+    if (id == "tray") { closeMenu(false); dismissFlyout(); openTray(); return; }
     if (id == "sound" || id == "network" || id == "battery" || id == "controls") { openControls(r); return; }
     if (id == "clock") { openCalendar(r); return; }
     HWND h = lastApp_ && IsWindow(lastApp_) ? lastApp_ : nullptr;
@@ -243,7 +245,10 @@ void TopBar::openMenu(const std::string& id) {
         if (!Apps::get().windows.empty()) m.push_back(MenuItem::separator());
         for (auto& w : Apps::get().windows) m.push_back({ w.title, "", [x = w.hwnd] { Apps::activate(x); }, true, w.hwnd == h });
     }
+    dismissFlyout();
+    Shell::get().island.collapse(false);
     open_ = id;
+    hovered_ = false;
     showMenu(std::move(m), at, false, hwnd, ring);
     invalidate();
 }

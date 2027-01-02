@@ -183,10 +183,11 @@ struct SettingsWindow : Window {
         if (!theme().liveBackdrop && !theme().highContrast && !theme().reducedTransparency) { p.t -= 8; note(ui, p, Gfx::get().software ? L"This PC draws without a graphics card, so glass shows your blurred wallpaper instead of the windows behind it." : L"Windows’ transparency effects were turned off, so glass shows your blurred wallpaper instead of the windows behind it.", 34); }
         else if (!theme().reducedTransparency) { p.t -= 8; note(ui, p, L"Glass turns on Windows’ transparency effects. If they were off, they go back off when you quit.", 20); }
         bool start = startsAtSignIn();
-        auto run = group(ui, p, 3 * kFlag);
+        auto run = group(ui, p, 4 * kFlag);
         toggleRow(ui, run, "startup", L"Open at sign-in", L"Runs alongside Explorer. Task Manager can turn it off too.", start, [this, start] { setStartsAtSignIn(!start); invalidate(); });
         flag(ui, run, "hideTaskbar", L"Hide the Windows taskbar", L"It comes back when this is closed, also after a crash.", true, [] { Shell::get().applySettings(); });
-        flag(ui, run, "reduceMotion", L"Reduce motion", L"Changes appear at once. The Windows animation setting counts too.", false, [] { refreshTheme(); });
+        flag(ui, run, "reduceMotion", L"Reduce motion", L"Changes appear at once instead of moving.", false, [] { refreshTheme(); });
+        flag(ui, run, "followMotion", L"Follow Windows’ animation setting", L"No movement here either while Animation effects are off in Windows.", false, [] { refreshTheme(); });
         header(ui, p, L"Keyboard shortcuts");
         auto& sh = Shell::get();
         const std::pair<const wchar_t*, const wchar_t*> keys[] = { { L"Start", sh.startOnS ? L"Ctrl+Alt+S" : L"Ctrl+Alt+Space" }, { L"Notch", L"Ctrl+Alt+I" }, { L"Dock", L"Ctrl+Alt+D" }, { L"Menu bar", L"Ctrl+Alt+M" }, { L"Files", L"Ctrl+Alt+F" } };
@@ -398,7 +399,7 @@ void openSettings(const std::string& page, const std::wstring& notice, bool bad)
             g_settings->root.CenterPoint({ W / 2.f, H / 2.f, 0 });
             g_settings->root.Scale({ .9f, .9f, 1 });
             g_settings->root.Opacity(0);
-            springTo(g_settings->root, L"Scale", Num3{ 1, 1, 1 }, 380, .82f);
+            springTo(g_settings->root, L"Scale", Num3{ 1, 1, 1 }, 400, .9f);
             fadeTo(g_settings->root, 1, 180);
         }
         DragAcceptFiles(g_settings->hwnd, TRUE);

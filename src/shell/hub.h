@@ -57,6 +57,8 @@ public:
     void selectMedia(const std::wstring& id);
     void mediaCommand(const std::string& command, double value = 0); // toggle, next, previous, seek
 
+    void seek(double seconds);
+
     TimerState timer;
     void startTimer(double seconds);
     void toggleTimer();
@@ -76,6 +78,7 @@ private:
     void sampleBattery();
     void tickClock();
     void armTimer();
+    void sendSeek();
     std::map<int, std::shared_ptr<Subscriber>> subs_;
     int next_ = 1;
     std::set<std::string> running_;

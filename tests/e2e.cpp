@@ -97,7 +97,7 @@ static void record(const wchar_t* name, RECT area, int ms, std::function<void()>
 // Build machines start small and plain. A larger screen and a picture show what people see.
 static void dressUp() {
     if (!_wgetenv(L"GITHUB_ACTIONS")) return;
-    SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(TRUE)), SPIF_SENDCHANGE); // servers have animations off
+    SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0, reinterpret_cast<void*>(static_cast<INT_PTR>(FALSE)), SPIF_SENDCHANGE); // the shell moves even where Windows does not
     DEVMODEW d{};
     d.dmSize = sizeof d;
     d.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
@@ -205,7 +205,7 @@ static bool raise(const wchar_t* title) {
     mouse(0, x, y + (dock ? -9 : 9)); Sleep(30);
     mouse(0, x, y); Sleep(20); mouse(0, x + 2, y);
     bool up = until([&] { return shown(title); }, 4000);
-    if (!was) Sleep(650);
+    if (!was) Sleep(900); // it glides in
     return up;
 }
 static void away() { RECT m = mainScreen(); mouse(0, (m.left + m.right) / 2, (m.top + m.bottom) / 2); }
@@ -303,6 +303,23 @@ static int player(const wchar_t* title) {
     d.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromStream(cover));
     publish();
     c.PlaybackStatus(MediaPlaybackStatus::Playing);
+    // A time line that can be dragged. Like real players it answers a jump slowly and reports it more than once.
+    auto time = [&](double at) {
+        using namespace std::chrono;
+        SystemMediaTransportControlsTimelineProperties t;
+        t.StartTime({}); t.MinSeekTime({});
+        t.EndTime(seconds(200)); t.MaxSeekTime(seconds(200));
+        t.Position(duration_cast<winrt::Windows::Foundation::TimeSpan>(duration<double>(at)));
+        c.UpdateTimelineProperties(t);
+    };
+    time(20);
+    c.PlaybackPositionChangeRequested([&](auto&&, PlaybackPositionChangeRequestedEventArgs const& a) {
+        double to = std::chrono::duration<double>(a.RequestedPlaybackPosition()).count();
+        SetPropW(h, L"Jumps", reinterpret_cast<HANDLE>(reinterpret_cast<INT_PTR>(GetPropW(h, L"Jumps")) + 1));
+        SetPropW(h, L"At", reinterpret_cast<HANDLE>(static_cast<INT_PTR>(to + 1)));
+        Sleep(120);
+        for (int i = 0; i < 6; ++i) { time(to); Sleep(15); }
+    });
     c.ButtonPressed([&](auto&&, SystemMediaTransportControlsButtonPressedEventArgs const& a) {
         if (a.Button() == SystemMediaTransportControlsButton::Play) c.PlaybackStatus(MediaPlaybackStatus::Playing);
         if (a.Button() == SystemMediaTransportControlsButton::Pause) c.PlaybackStatus(MediaPlaybackStatus::Paused);
@@ -650,6 +667,41 @@ static void island() {
         check(until([&] { return property(is, L"play") == L"Pause"; }) && clickOn(is, L"play") && until([&] { return property(is, L"play") == L"Play"; }), L"pause reaches the player and its state comes back");
         open();
         check(clickOn(is, L"next") && until([&] { return label(L"track 2"); }), L"next track reaches the player");
+        // Dragging the time line: the song jumps once, when the button is let go.
+        open();
+        HWND player = label(L"Alpha track") ? w1 : w2;
+        auto number = [&](const wchar_t* name) { return static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(player, name))); };
+        auto line = [&] { RECT q{}; if (auto e = element(is, L"seek")) e->get_CurrentBoundingRectangle(&q); return q; };
+        auto shell = processes(L"Vitrine.exe");
+        RECT q{};
+        if (check(until([&] { q = line(); return q.right > q.left; }), L"the time line can be dragged")) {
+            auto at = [&](double f) { return POINT{ static_cast<LONG>(q.left + (q.right - q.left) * f), (q.top + q.bottom) / 2 }; };
+            int before = number(L"Jumps"), during = 0;
+            record(L"seek", area, 2600, [&] {
+                mouse(0, at(.15).x, at(.15).y); Sleep(300);
+                mouse(MOUSEEVENTF_LEFTDOWN, at(.15).x, at(.15).y);
+                glide(at(.15), at(.8), 120, 8);
+                Sleep(300);
+                during = number(L"Jumps") - before;
+                mouse(MOUSEEVENTF_LEFTUP, at(.8).x, at(.8).y);
+            });
+            bool there = until([&] { return std::abs(number(L"At") - 161) < 12; }, 3000);
+            check(!during && there && number(L"Jumps") - before == 1, L"a drag along the time line jumps once, on release: " + std::to_wstring(during) + L" during, " + std::to_wstring(number(L"Jumps") - before) + L" in all, at second " + std::to_wstring(number(L"At") - 1));
+            screenshot(L"island-seek");
+            for (int i = 0; i < 25; ++i) { // as fast as a hand can go, while the player is still answering
+                open();
+                double a = .1 + .03 * i, b = .9 - .03 * i;
+                mouse(0, at(a).x, at(a).y); mouse(MOUSEEVENTF_LEFTDOWN, at(a).x, at(a).y);
+                glide(at(a), at(b), 30, 3);
+                mouse(MOUSEEVENTF_LEFTUP, at(b).x, at(b).y);
+                if (i % 5 == 4) clickOn(is, L"next");
+            }
+            Sleep(1500);
+            check(processes(L"Vitrine.exe") == shell, L"the shell survives 25 fast drags in a row");
+            ULONGLONG asked = GetTickCount64();
+            bool answers = element(is, L"close") != nullptr || element(bar, L"island") != nullptr;
+            check(answers && GetTickCount64() - asked < 500, L"and it still answers at once");
+        }
     }
     key({ VK_ESCAPE });
     Sleep(500);
@@ -698,6 +750,55 @@ static void panels() {
     if (auto e = element(bar, L"clock")) e->get_CurrentBoundingRectangle(&c);
     record(L"calendar", { m.right - 420, m.top, m.right, m.top + 580 }, 2000, [&] { click({ (c.left + c.right) / 2, (c.top + c.bottom) / 2 }); Sleep(900); click({ m.left + 300, m.bottom - 260 }); });
     until([] { return !shown(L"Calendar"); });
+    // One click goes straight from one thing in the bar to the next.
+    auto menuAt = [&](const wchar_t* id) {
+        struct Look { RECT item; float scale; bool found; } look{ {}, GetDpiForWindow(bar) / 96.f, false };
+        if (auto e = element(bar, id)) e->get_CurrentBoundingRectangle(&look.item);
+        EnumWindows([](HWND h, LPARAM p) -> BOOL {
+            auto& k = *reinterpret_cast<Look*>(p);
+            wchar_t t[32] = {}, c[32] = {};
+            GetWindowTextW(h, t, 32); GetClassNameW(h, c, 32);
+            RECT r{};
+            if (IsWindowVisible(h) && !wcscmp(t, L"Menu") && !wcscmp(c, L"VitrineWindow") && !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT) && GetWindowRect(h, &r) && std::abs(r.left + 30 * k.scale - k.item.left) < 8) k.found = true;
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&look));
+        return look.found;
+    };
+    auto open = [](const wchar_t* title) { HWND h = vitrine(title); return h && IsWindowVisible(h) && !(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT); };
+    clickOn(bar, L"sound");
+    bool first = until([&] { return open(L"Controls"); });
+    Sleep(500);
+    clickOn(bar, L"clock");
+    check(first && until([&] { return open(L"Calendar") && !open(L"Controls"); }, 1500), L"with the volume open, a click on the clock opens the calendar");
+    Sleep(500);
+    clickOn(bar, L"sound");
+    check(until([&] { return open(L"Controls") && !open(L"Calendar"); }, 1500), L"and a click on the volume goes back");
+    Sleep(500);
+    clickOn(bar, L"menu");
+    check(until([&] { return menuAt(L"menu") && !open(L"Controls"); }, 1500), L"a click on the Windows logo closes the volume and opens its menu");
+    for (auto* id : { L"app", L"file", L"edit", L"view", L"go", L"menu", L"file" }) {
+        if (!element(bar, id)) continue;
+        Sleep(450);
+        clickOn(bar, id);
+        Sleep(150);
+        check(until([&] { return menuAt(id); }, 1500), std::wstring(L"the next click opens the menu of ") + id);
+    }
+    Sleep(400);
+    clickOn(bar, L"clock");
+    check(until([&] { return open(L"Calendar") && !open(L"Menu"); }, 1500), L"a click on the clock closes a menu and opens the calendar");
+    Sleep(400);
+    clickOn(bar, L"island");
+    check(until([&] { return element(vitrine(L"Vitrine Island"), L"close") && !open(L"Calendar"); }, 2000), L"a click on the notch closes the calendar and opens the notch");
+    Sleep(500);
+    clickOn(bar, L"go");
+    check(until([&] { return menuAt(L"go") && !element(vitrine(L"Vitrine Island"), L"close"); }, 2000), L"a click on a menu closes the notch and opens the menu");
+    Sleep(400);
+    clickOn(bar, L"go");
+    check(until([&] { return !open(L"Menu"); }, 1500), L"a second click closes the menu");
+    Sleep(300);
+    record(L"switch", { m.left, m.top, m.left + 620, m.top + 420 }, 3000, [&] { clickOn(bar, L"menu"); Sleep(500); clickOn(bar, L"file"); Sleep(500); clickOn(bar, L"view"); });
+    key({ VK_ESCAPE });
+    Sleep(400);
     int mid = (m.left + m.right) / 2;
     record(L"start", { mid - 480, m.bottom - 800, mid + 480, m.bottom }, 3600, [&] {
         raise(L"Vitrine Dock"); Sleep(500);

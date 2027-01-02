@@ -367,6 +367,16 @@ LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
     const float x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
     switch (m) {
     case WM_ERASEBKGND: return 1;
+    case WM_NCHITTEST: {
+        // The room for the shadow around a panel lies over the bar. Input there belongs to the bar.
+        POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) }, q = p;
+        ScreenToClient(hwnd, &q);
+        if (GetWindowLongW(hwnd, GWL_STYLE) & WS_POPUP && !hitArea().contains(q.x / scale, q.y / scale)) for (auto* o : g_windows) {
+            RECT r{};
+            if (o != this && o->passive() && o->visible() && GetWindowRect(o->hwnd, &r) && PtInRect(&r, p)) return HTTRANSPARENT;
+        }
+        break;
+    }
     case WM_PAINT: ValidateRect(hwnd, nullptr); return 0;
     case WM_SIZE:
         if (w != SIZE_MINIMIZED && root) { onSize(); if (hwnd && IsWindowVisible(hwnd)) paintNow(); }
@@ -394,7 +404,9 @@ LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
             if (!c) return 0;
             if (c->role == Role::Slider && c->change) {
                 auto f = c->change;
-                f(c->min + (c->max - c->min) * std::clamp((x - c->r.l - 8) / std::max(1.f, c->r.w() - 16), 0.f, 1.f));
+                float v = c->min + (c->max - c->min) * std::clamp((x - c->r.l - 8) / std::max(1.f, c->r.w() - 16), 0.f, 1.f);
+                if (c->done) { held_ = v; nextFrame(); } // only the picture follows; the value is set on release
+                else f(v);
             } else if (c->role == Role::Edit && editing) { editing->caret = editHit(x); invalidate(); }
             else if (c->drag && (dragging_ || std::hypot(x - downX_, y - downY_) > 5)) {
                 auto f = c->drag;
@@ -443,11 +455,13 @@ LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
         invalidate();
         auto* c = find(id);
         if (!c) return 0;
+        if (c->role == Role::Slider && c->done) { auto f = c->done; f(held_); return 0; }
         if (dragged) { if (c->drag) { auto f = c->drag; f(x, y, 2); } return 0; }
         if (c->role != Role::Slider && c->r.contains(x, y)) activate(id);
         return 0;
     }
     case WM_CAPTURECHANGED:
+        if (!press.empty() && !dragging_) { auto* c = find(press); if (c && c->role == Role::Slider) { press.clear(); invalidate(); } } // taken away in the middle
         if (dragging_) {
             dragging_ = false;
             auto* c = find(std::exchange(press, {}));
@@ -522,6 +536,7 @@ LRESULT Window::handle(UINT m, WPARAM w, LPARAM l) {
 
 bool Ui::hot(const std::string& id) const { return win.hover == id && win.press.empty(); }
 bool Ui::pressed(const std::string& id) const { return win.press == id; }
+std::optional<float> Ui::held(const std::string& id) const { auto* c = win.find(id); return pressed(id) && (!c || c->done) ? std::optional(win.held_) : std::nullopt; }
 bool Ui::focused(const std::string& id) const { return win.ring && win.focus == id; }
 Control& Ui::add(Control c) { win.controls_.push_back(std::move(c)); return win.controls_.back(); }
 
@@ -569,7 +584,7 @@ float Ui::ease(const std::string& id, float to, float periodMs) {
     auto [it, fresh] = win.eased_.try_emplace(id);
     auto& g = it->second;
     if (fresh) g.value = to;
-    if (g.value != to || g.moving) if (g.step(to, periodMs)) win.nextFrame();
+    if (g.value != to || g.moving) if (g.step(to, periodMs * 1.2f)) win.nextFrame();
     return g.value;
 }
 
@@ -637,18 +652,20 @@ void Ui::windowButtons(float x, float y, bool canMinimize, bool canZoom, const c
     }
 }
 
-Control& Ui::slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change) {
+Control& Ui::slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change, std::function<void(float)> done) {
     auto& t = theme();
+    if (done && pressed(id)) v = win.held_;
     float f = hi > lo ? std::clamp((v - lo) / (hi - lo), 0.f, 1.f) : 0;
-    RectF track = RectF::xywh(r.l + 8, r.cy() - 2, r.w() - 16, 4);
-    fillRound(track, 2, t.fillPress);
+    float half = done ? ease("track:" + id, pressed(id) ? 3.5f : 2.f, 220) : 2; // thicker while it is held
+    RectF track = RectF::xywh(r.l + 8, r.cy() - half, r.w() - 16, 2 * half);
+    fillRound(track, half, t.fillPress);
     float x = track.l + track.w() * f, k = ease("knob:" + id, pressed(id) ? 9.5f : hot(id) ? 8.5f : 8.f, 200);
-    fillRound({ track.l, track.t, std::max(x, track.l + 4), track.b }, 2, t.accent);
+    fillRound({ track.l, track.t, std::max(x, track.l + 4), track.b }, half, t.accent);
     circle(x, r.cy() + .8f, k + .4f, rgb(0x000000, .20f));
     circle(x, r.cy(), k, t.highContrast ? t.accent : rgb(0xFFFFFF));
     if (focused(id)) focusRing(r.inset(0, r.h() / 2 - 11), 11);
     Control c;
-    c.id = id; c.r = r; c.role = Role::Slider; c.name = name; c.number = v; c.min = lo; c.max = hi; c.step = (hi - lo) / 20; c.change = std::move(change);
+    c.id = id; c.r = r; c.role = Role::Slider; c.name = name; c.number = v; c.min = lo; c.max = hi; c.step = (hi - lo) / 20; c.change = std::move(change); c.done = std::move(done);
     return add(std::move(c));
 }
 
@@ -768,7 +785,8 @@ struct Menu : Window {
         return false;
     }
     void onDeactivate() override { close(); }
-    void close();
+    RectF hitArea() const override { return client().inset(kMargin); }
+    void close(bool giveBack = true);
 };
 } // namespace
 
@@ -792,7 +810,7 @@ void retire(std::unique_ptr<Window> w, int after) {
     g_retired.push_back({ std::move(w), std::move(timer) });
 }
 
-void Menu::close() {
+void Menu::close(bool giveBack) {
     if (closing) return;
     closing = true;
     fadeTo(root, 0, 150);
@@ -802,14 +820,14 @@ void Menu::close() {
     if (menuClosed) menuClosed();
     post([] { if (g_menu && g_menu->closing) retire(std::move(g_menu), ms(160)); });
     // The window fades for a moment longer, and the keyboard must not stay with it.
-    if (!front) return;
+    if (!front || !giveBack) return;
     if (back && IsWindowVisible(back) && !(GetWindowLongW(back, GWL_EXSTYLE) & WS_EX_NOACTIVATE)) SetForegroundWindow(back);
     else if (giveFocusBack) giveFocusBack();
 }
 
 std::function<void()> giveFocusBack, menuClosed;
 bool menuOpen() { return g_menu && !g_menu->closing; }
-void closeMenu() { if (g_menu) g_menu->close(); }
+void closeMenu(bool giveBack) { if (g_menu) g_menu->close(giveBack); }
 
 void showMenu(std::vector<MenuItem> items, POINT p, bool above, HWND owner, bool keyboard) {
     hideTooltip();
@@ -829,7 +847,7 @@ void showMenu(std::vector<MenuItem> items, POINT p, bool above, HWND owner, bool
     int y = above ? p.y - H + m : p.y - m;
     if (y + H - m > area.bottom) { y = p.y - H + m; above = true; }
     y = std::max<int>(y, area.top - m);
-    if (g_menu) { g_menu->close(); if (g_menu) retire(std::move(g_menu), ms(160)); }
+    if (g_menu) { g_menu->close(false); if (g_menu) retire(std::move(g_menu), ms(160)); }
     g_menu = std::make_unique<Menu>();
     auto& menu = *g_menu;
     menu.items = std::move(items);
@@ -839,12 +857,12 @@ void showMenu(std::vector<MenuItem> items, POINT p, bool above, HWND owner, bool
     menu.root.Opacity(0);
     if (motion()) { // it unfolds from the point that was clicked
         menu.root.CenterPoint({ static_cast<float>(std::clamp<int>(p.x - x, m, W - m)), static_cast<float>(above ? H - m : m), 0 });
-        menu.root.Scale({ .9f, .84f, 1 });
-        springTo(menu.root, L"Scale", Num3{ 1, 1, 1 }, 300, .82f);
+        menu.root.Scale({ .94f, .9f, 1 });
+        springTo(menu.root, L"Scale", Num3{ 1, 1, 1 }, 320, .95f);
     }
     menu.show(true);
     if (keyboard) for (auto& c : menu.controls()) if (c.enabled) { menu.setFocus(c.id); break; }
-    fadeTo(menu.root, 1, 120);
+    fadeTo(menu.root, 1, 150);
 }
 
 } // namespace vt

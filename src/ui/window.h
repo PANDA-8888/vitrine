@@ -19,6 +19,7 @@ struct Control {
     std::function<void()> doubleClick;
     std::function<void(POINT)> context;              // screen position
     std::function<void(float)> change;               // sliders
+    std::function<void(float)> done;                 // sliders that take their value when they are let go
     std::function<void(float x, float y, int phase)> drag; // 0 start, 1 move, 2 drop, 3 cancel
     std::wstring tip;
     bool quickTip = false;                            // shows its tip at once
@@ -43,13 +44,14 @@ public:
     Window& win;
     bool hot(const std::string& id) const;
     bool pressed(const std::string& id) const;
+    std::optional<float> held(const std::string& id) const; // where the pointer holds a slider right now
     bool focused(const std::string& id) const;
     Control& add(Control c);
     void label(std::wstring_view s, const RectF& r, const TextStyle& st = {}, std::optional<Color> c = {});
 
     Control& button(const std::string& id, const RectF& r, const std::string& icon, const std::wstring& text, std::function<void()> click, const ButtonStyle& s = {});
     Control& toggle(const std::string& id, const RectF& r, const std::wstring& name, bool on, std::function<void()> click);
-    Control& slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change);
+    Control& slider(const std::string& id, const RectF& r, const std::wstring& name, float v, float lo, float hi, std::function<void(float)> change, std::function<void(float)> done = {});
     Control& edit(const std::string& id, const RectF& r, const std::wstring& name, EditState& state, const std::wstring& hint, std::function<void()> changed, const std::string& icon = {});
     void progress(const RectF& r, float v, Color c);
     void divider(const RectF& r);
@@ -100,6 +102,8 @@ public:
     virtual void onBackground(float x, float y, bool right) {} // press outside every control
     virtual void onPointer(float x, float y) {}
     virtual void onLeave() {}
+    virtual RectF hitArea() const { return client(); } // without the room for a shadow
+    bool passive() const { return hwnd && (GetWindowLongW(hwnd, GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) == WS_EX_NOACTIVATE; } // the bar and the dock
     virtual void onDeactivate() {}
     virtual void onSize() {}
     virtual void onDpi() {}
@@ -144,7 +148,7 @@ private:
     std::vector<Control> controls_;
     std::map<std::string, Glide> eased_;
     bool dirty_ = false, frame_ = false, tracking_ = false, dragging_ = false, clickThrough_ = false;
-    float downX_ = 0, downY_ = 0;
+    float downX_ = 0, downY_ = 0, held_ = 0;
     RectF editRect_;
     winrt::event_token redraw_{};
     winrt::com_ptr<IRawElementProviderSimple> provider_;
@@ -166,7 +170,7 @@ struct MenuItem {
 // Opens a frosted menu. `above` grows upwards from the point, as the dock needs.
 void showMenu(std::vector<MenuItem> items, POINT screen, bool above, HWND owner, bool keyboard = false);
 bool menuOpen();
-void closeMenu();
+void closeMenu(bool giveBack = true); // false when something else opens in its place
 extern std::function<void()> menuClosed;
 extern std::function<void()> giveFocusBack; // returns the keyboard to the app that had it
 // Keeps a window alive while it fades away. It no longer takes input.

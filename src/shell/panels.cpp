@@ -14,7 +14,8 @@ struct Flyout : Window {
     bool closing = false, fromBar = false;
     Motion how = Motion::Grow;
     void openAt(float w, float h, RECT anchor, bool above, bool centre, float radius);
-    void close();
+    void close(bool giveBack = true);
+    RectF hitArea() const override { return body(); }
     void onDeactivate() override { if (!menuOpen()) close(); }
     bool onKey(int vk, bool, bool, bool) override { if (vk == VK_ESCAPE) { close(); return true; } return false; }
     RectF body() const { return client().inset(kEdge); }
@@ -39,18 +40,18 @@ void Flyout::openAt(float w, float h, RECT anchor, bool above, bool centre, floa
     addGlass(Glass::Kind::Frosted, radius, body());
     root.Opacity(0);
     if (motion()) {
-        if (how == Motion::Slide) { root.Offset({ static_cast<float>(W), 0, 0 }); springTo(root, L"Offset", Num3{ 0, 0, 0 }, 480, .9f); }
+        if (how == Motion::Slide) { root.Offset({ static_cast<float>(W), 0, 0 }); springTo(root, L"Offset", Num3{ 0, 0, 0 }, 500, 1); }
         else {
             root.CenterPoint({ static_cast<float>(std::clamp<int>((anchor.left + anchor.right) / 2 - x, e, W - e)), above ? static_cast<float>(H - e) : static_cast<float>(e), 0 });
-            root.Scale({ .86f, .86f, 1 });
-            springTo(root, L"Scale", Num3{ 1, 1, 1 }, 380, .8f);
+            root.Scale({ .9f, .9f, 1 });
+            springTo(root, L"Scale", Num3{ 1, 1, 1 }, 400, .88f);
         }
     }
     show(true);
     fadeTo(root, 1, how == Motion::Slide ? 120 : 160);
 }
 
-void Flyout::close() {
+void Flyout::close(bool giveBack) {
     if (closing) return;
     closing = true;
     g_lastName = name;
@@ -58,19 +59,21 @@ void Flyout::close() {
     hideTooltip();
     data.reset();
     bool front = GetForegroundWindow() == hwnd;
-    int time = how == Motion::Slide ? 300 : 190;
+    int time = how == Motion::Slide ? 320 : 220;
     fadeTo(root, 0, time);
     if (motion()) {
         if (how == Motion::Slide) springTo(root, L"Offset", Num3{ client().w() * scale, 0, 0 }, 420, 1);
         else springTo(root, L"Scale", Num3{ .9f, .9f, 1 }, 320, 1);
     }
     post([p = this, time] { if (g_open.get() == p) retire(std::move(g_open), ms(time)); });
-    if (front && giveFocusBack) giveFocusBack();
+    if (front && giveBack && giveFocusBack) giveFocusBack();
 }
 
 // A click on the button that opened a panel closes it instead of opening it again.
 bool begin(const std::string& name) {
-    if (g_open) { bool was = !g_open->closing, same = g_open->name == name; g_open->close(); retire(std::move(g_open), ms(300)); if (was && same) return false; }
+    closeMenu(false);
+    Shell::get().island.collapse(false);
+    if (g_open) { bool was = !g_open->closing, same = g_open->name == name; g_open->close(same); retire(std::move(g_open), ms(320)); if (was && same) return false; }
     return !(g_lastName == name && GetTickCount64() - g_lastClosed < 250);
 }
 
@@ -374,6 +377,7 @@ void openCalendar(RECT anchor) {
 }
 
 void closeFlyout() { g_open.reset(); }
+void dismissFlyout(bool giveBack) { if (g_open && !g_open->closing) { g_open->close(giveBack); retire(std::move(g_open), ms(320)); } }
 bool flyoutOpen(bool fromBar) { return g_open && !g_open->closing && g_open->fromBar == fromBar; }
 
 } // namespace vt

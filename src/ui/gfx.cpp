@@ -32,7 +32,7 @@ void Theme::refresh() {
     reducedTransparency = panels == "solid" || (panels != "glass" && !regDword(personalize, L"EnableTransparency", 1));
     BOOL animate = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-    reducedMotion = !animate || Settings::get().flag("reduceMotion", false);
+    reducedMotion = Settings::get().flag("reduceMotion", false) || (!animate && Settings::get().flag("followMotion", false));
     HIGHCONTRASTW hc{ sizeof hc };
     highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
 

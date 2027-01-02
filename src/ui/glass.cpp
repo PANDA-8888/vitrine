@@ -6,14 +6,16 @@ namespace vt {
 using namespace std::chrono;
 
 bool motion() { return !theme().reducedMotion; }
-int ms(int v) { return motion() ? v : 0; }
+// One tempo for everything that moves. Above 1 is slower.
+static constexpr float kPace = 1.35f;
+int ms(int v) { return motion() ? static_cast<int>(v * kPace) : 0; }
 
 template <class Anim, class V>
 static void spring(wuc::CompositionObject& target, const wchar_t* property, V to, Anim a, float periodMs, float damping) {
     a.FinalValue(to);
     // The system takes its "period" as 1/w of the spring, as measured from recorded frames. Callers give the
     // time of a whole swing, 2 pi/w, which is about how long the movement is seen.
-    a.Period(duration_cast<winrt::Windows::Foundation::TimeSpan>(duration<float, std::milli>(std::max(periodMs, 1.f) / 6.2832f)));
+    a.Period(duration_cast<winrt::Windows::Foundation::TimeSpan>(duration<float, std::milli>(std::max(periodMs, 1.f) * kPace / 6.2832f)));
     a.DampingRatio(damping);
     a.StopBehavior(wuc::AnimationStopBehavior::LeaveCurrentValue);
     target.StartAnimation(property, a);
@@ -28,8 +30,8 @@ void fadeTo(wuc::Visual v, float opacity, int duration) {
     if (!motion() || duration <= 0) { v.StopAnimation(L"Opacity"); v.Opacity(opacity); return; }
     auto a = Gfx::get().compositor.CreateScalarKeyFrameAnimation();
     a.InsertExpressionKeyFrame(0, L"this.StartingValue");
-    a.InsertKeyFrame(1, opacity);
-    a.Duration(milliseconds(duration));
+    a.InsertKeyFrame(1, opacity, Gfx::get().compositor.CreateCubicBezierEasingFunction({ .33f, 0 }, { .3f, 1 }));
+    a.Duration(milliseconds(ms(duration)));
     v.StartAnimation(L"Opacity", a);
 }
 

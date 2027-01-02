@@ -327,7 +327,7 @@ void Dock::magnify(bool on, float x) {
     if (on) { lens_.StopAnimation(L"P"); lens_.InsertScalar(L"P", std::clamp(x, b.l + kPad, b.r - kPad) * scale); }
     if (on == magnified_) return;
     magnified_ = on;
-    springTo(lens_, L"A", on ? 1.f : 0.f, on ? 260.f : 380.f, 1);
+    springTo(lens_, L"A", on ? 1.f : 0.f, on ? 380.f : 420.f, 1);
     invalidate(); // the icons reach above the band now, and so do their click areas
 }
 

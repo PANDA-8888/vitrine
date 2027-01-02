@@ -136,8 +136,9 @@ private:
     void openMenu(const std::string& id);
     void onPointer(float x, float y) override;
     void onLeave() override;
-    void onBackground(float, float, bool) override { closeMenu(); }
+    void onBackground(float, float, bool) override;
     void openTray();
+    bool hovered_ = false;      // it opened by moving along the bar, so a first click keeps it
     std::string open_;          // the item whose menu is showing
     float luma_ = -1;           // of the wallpaper behind the bar
     bool overWindow_ = false;
@@ -184,7 +185,8 @@ public:
     void open();
     void layout();
     void toggle(bool keyboard = false);
-    void collapse();
+    void collapse(bool giveBack = true);
+    RectF hitArea() const override { return expanded_ ? target() : client(); }
     bool expanded() const { return expanded_; }
     void show(const std::string& module);
     void reloadModules();
@@ -234,6 +236,7 @@ void openStart(bool keyboard);
 void openControls(RECT anchor);
 void openCalendar(RECT anchor);
 void closeFlyout();
+void dismissFlyout(bool giveBack = false);       // fades the open panel out because something else opens
 bool flyoutOpen(bool fromBar);
 bool flyoutRecentlyClosed(const std::string& name);
 inline constexpr wchar_t kSettingsApp[] = L"Vitrine.Settings"; // the settings window's own place in the dock

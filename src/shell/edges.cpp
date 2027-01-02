@@ -218,10 +218,10 @@ void Edges::slide(bool top, bool on) {
             SetWindowPos(w->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
         Num3 to{ 0, on ? 0 : away, 0 };
-        if (motion()) springTo(w->root, L"Offset", to, on ? 420.f : 360.f, on ? .9f : 1.f);
+        if (motion()) springTo(w->root, L"Offset", to, on ? 540.f : 500.f, 1); // starts and ends gently
         else { w->root.StopAnimation(L"Offset"); w->root.Offset(to); }
     }
-    if (!on) gone.start(ms(330) + 1, [ws] { for (auto* w : ws) if (w->hwnd) w->hide(); }, false);
+    if (!on) gone.start(ms(560) + 1, [ws] { for (auto* w : ws) if (w->hwnd) w->hide(); }, false);
     if (on && !top) sh.dock.refreshLens();
 }
 

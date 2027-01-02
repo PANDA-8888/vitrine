@@ -25,7 +25,7 @@ Get the `.exe` file under **Assets** on the release page. `SHA256SUMS.txt` besid
 - **Snap targets.** Drag any window to see targets and an exact preview. Drop on a target to apply it. Drop anywhere else for an ordinary move.
 - **Files.** Tabs, favorites, breadcrumbs, previews, real file operations with progress and the Recycle Bin. Search uses the Windows index and scans folders that are not indexed.
 - **Widgets.** Place, resize, configure, import, export and share. [Make your own](docs/WIDGETS.md) with JSON and images. Widgets cannot run code.
-- **Follows Windows.** Light and dark, high contrast, reduced motion and reduced transparency. Panels can be glass or solid. Glass turns on Windows' transparency effects while Vitrine runs, and puts them back as they were when it closes. Everything works from the keyboard.
+- **Follows Windows.** Light and dark, high contrast and reduced transparency. Movement can be turned off, or made to follow Windows' animation setting. Panels can be glass or solid. Glass turns on Windows' transparency effects while Vitrine runs, and puts them back as they were when it closes. Everything works from the keyboard.
 
 | Shortcut | Action |
 | --- | --- |
