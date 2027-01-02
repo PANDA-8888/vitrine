@@ -348,6 +348,38 @@ static void clearDesktop() { // the test machine's own console windows would cov
 }
 
 // GitHub's machines open notices and consoles of their own at any moment. They would cover the pictures.
+// The Arm image of GitHub starts wsl.exe by itself, whose console takes the keyboard. The
+// report names the program behind it, so a start by Vitrine would not go unnoticed.
+static void stopWsl() {
+    if (!_wgetenv(L"GITHUB_ACTIONS")) return;
+    std::thread([] {
+        for (;; Sleep(100)) {
+            auto found = processes(L"wsl.exe");
+            if (found.empty()) continue;
+            std::vector<PROCESSENTRY32W> all;
+            HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            PROCESSENTRY32W e{ sizeof e };
+            for (BOOL ok = Process32FirstW(s, &e); ok; ok = Process32NextW(s, &e)) all.push_back(e);
+            CloseHandle(s);
+            for (DWORD id : found) {
+                std::wstring chain;
+                DWORD at = id;
+                for (int i = 0; i < 5; ++i) {
+                    auto it = std::find_if(all.begin(), all.end(), [&](auto& x) { return x.th32ProcessID == at; });
+                    if (it == all.end()) { chain += L" < (ended)"; break; }
+                    chain += (i ? L" < " : L"") + std::wstring(it->szExeFile);
+                    at = it->th32ParentProcessID;
+                }
+                if (HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, id)) {
+                    if (TerminateProcess(h, 0)) say(L"NOTE", L"stopped a console of the test machine: " + chain);
+                    WaitForSingleObject(h, 2000);
+                    CloseHandle(h);
+                }
+            }
+        }
+    }).detach();
+}
+
 static void tidy() {
     if (!_wgetenv(L"GITHUB_ACTIONS")) return;
     DWORD shell = 0;
@@ -546,8 +578,8 @@ static void snapping(HWND n) {
         mouse(0, a.x, a.y); Sleep(100);
         mouse(MOUSEEVENTF_LEFTDOWN, a.x, a.y); Sleep(80);
         glide(a, to);
+        bool targets = until([] { return shown(L"Snap targets"); }, 3000); // Notepad can be slow to start moving
         Sleep(450);
-        bool targets = shown(L"Snap targets");
         if (shot) screenshot(L"snap-preview");
         if (escape) key({ VK_ESCAPE });
         HWND over = vitrine(L"Snap targets");
@@ -1380,6 +1412,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!measuring) g_report = _wfopen((g_out + L"\\report.txt").c_str(), L"w, ccs=UTF-8");
     CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), g_uia.put_void());
     if (!g_uia) { say(L"FAIL", L"UI Automation is not available"); return 1; }
+    stopWsl();
     if (measuring) return measure();
     startup();
     if (!shown(L"Vitrine Bar")) { say(L"DONE", L"the shell did not start, so nothing else was tried"); return 1; }
