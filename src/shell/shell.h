@@ -62,6 +62,7 @@ public:
     void setHidden(const std::wstring& key, bool hidden);
     RECT startRect() const;
     RECT bandRect() const;
+    RectF band() const;
     bool busy() const;          // a drag or a launch is under way
     void onDpi() override;      // also draws everything again
     void checkCovered();
@@ -89,7 +90,6 @@ private:
     void onPointer(float x, float y) override;
     void onThemeChanged() override;
     std::optional<LRESULT> onMessage(UINT m, WPARAM w, LPARAM l) override;
-    RectF band() const;
     RectF slot(size_t i) const;
     void clicked(Item& i);
     void menu(Item& i, POINT p);

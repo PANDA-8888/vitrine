@@ -599,6 +599,11 @@ static void island() {
     Sleep(400);
     check(clickOn(bar, L"island") && until([&] { return element(is, L"close") != nullptr; }), L"the notch grows into its panel when clicked");
     Sleep(700);
+    for (int i = 0; i < 3 && !element(is, L"close"); ++i) { // a build machine opened a window of its own over it
+        say(L"NOTE", L"the notch was closed by another window, opening it again");
+        clickOn(bar, L"island");
+        Sleep(900);
+    }
     check(GetForegroundWindow() == is, L"the open notch takes keyboard focus");
     screenshot(L"island-media-empty");
     clickOn(is, L"tab:timer");

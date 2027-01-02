@@ -206,7 +206,7 @@ void Edges::watch() {
 void Edges::slide(bool top, bool on) {
     auto& sh = Shell::get();
     std::vector<Window*> ws = top ? std::vector<Window*>{ &sh.bar, &sh.island } : std::vector<Window*>{ &sh.dock };
-    float away = top ? -static_cast<float>(sh.bar.px(TopBar::kHeight + 8)) : static_cast<float>(sh.dock.client().h() * sh.dock.scale);
+    float away = top ? -static_cast<float>(sh.bar.px(TopBar::kHeight + 8)) : std::ceil((sh.dock.client().b - sh.dock.band().t + 6) * sh.dock.scale); // no further than out of sight, or the gentle start would pass unseen
     auto& gone = gone_[top ? 0 : 1];
     gone.stop();
     if (top && !on) sh.island.collapse();

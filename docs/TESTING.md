@@ -11,7 +11,7 @@ Neither has a graphics card, a second screen, sound, Wi-Fi or a battery. GitHub 
 
 ## On a real PC
 
-This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a real PC yet.
+This is about version 0.1.0. Later versions have not been through these tests on a real PC.
 
 1 January 2027, Windows 11 Home 25H2 on x64 with a GeForce RTX 2080 Ti, a 4K screen at 150% and a second screen at 100%. The PC was in daily use, not a clean installation. Builds were release candidates of 0.1.0.
 
@@ -24,9 +24,9 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - Snapping across two screens with different scaling lands on the exact pixels.
 - In the run with transparency effects off, the open island showed the wallpaper sharp behind its text. This is fixed since, and not run again on this PC.
 
-## What passes on both
+## What passes
 
-2 January 2027, version 0.2.0: 86 of 86 desktop checks on each machine, the install and uninstall checks, and the unit tests.
+2 January 2027, version 0.4.0: 110 of 110 desktop checks on the x64 server and 109 of 109 on Windows 11 on Arm, the install and uninstall checks, and the unit tests. Windows' own animation setting is off during these tests, and Vitrine's movement is on. The music player in them is a small test program that answers slowly on purpose.
 
 - dock, bar and notch open
 - recovery guard is running
@@ -41,7 +41,7 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - search narrows the list to 1
 - Notepad launches from search
 - Start closes after launching
-- Notepad appears in the dock
+- Notepad appears in the dock as
 - dock marks the active app
 - clicking the active app minimizes it, and the dock shows that
 - clicking again restores and focuses it
@@ -54,10 +54,10 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - dragging reorders the dock
 - the order is saved
 - snap targets appear during a drag and do not take focus
-- left half
+- left half: wanted 8,40 948x1032, got 8,40 948x1032
 - targets disappear after the drop
 - bottom right quarter: got 964,560 948x512
-- dropping outside finishes the ordinary move
+- dropping outside finishes the ordinary move: wanted 212,482 948x512, got 212,482 948x512
 - Escape cancels the drag without snapping
 - Windows edge docking is paused, so each drag has one outcome
 - the maximize target maximizes
@@ -80,12 +80,31 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - switching sessions shows the other player
 - pause reaches the player and its state comes back
 - next track reaches the player
+- the time line can be dragged
+- a drag along the time line jumps once, on release
+- the shell survives 25 fast drags in a row
+- and it still answers at once
+- play reaches the player
 - the tray button brings up Windows' notification icons
 - the hidden icons open
 - the Windows taskbar hides again afterwards
 - the control panel opens from the bar
 - the calendar opens from the clock
 - bar menus open
+- with the volume open, a click on the clock opens the calendar
+- and a click on the volume goes back
+- a click on the Windows logo closes the volume and opens its menu
+- the next click opens the menu of app
+- the next click opens the menu of file
+- the next click opens the menu of edit
+- the next click opens the menu of view
+- the next click opens the menu of go
+- the next click opens the menu of menu
+- the next click opens the menu of file
+- a click on the clock closes a menu and opens the calendar
+- a click on the notch closes the calendar and opens the notch
+- a click on a menu closes the notch and opens the menu
+- a second click closes the menu
 - the light appearance can be chosen
 - a widget package is imported
 - widgets are placed on the desktop
@@ -104,20 +123,26 @@ This is about version 0.1.0. The new look and motion of 0.2.0 has not run on a r
 - the Recycle Bin holds it
 - a file added by another program appears
 - search finds files in subfolders that are not indexed
-- search stays inside the chosen folder: 2 results
+- search stays inside the chosen folder
 - opening another folder adds a tab to the same window
 - closing the window ends the process
 - one shell process is running
 - the taskbar comes back after a crash
+- a crash puts the transparency effects back too
 - the guard restarts the shell after a crash
+- and glass has its transparency effects again
 - recovery closes the shell
 - recovery leaves Explorer's taskbar visible
 - the taskbar's own auto-hide setting is restored
 - Windows edge docking is restored
+- Windows transparency effects are as they were before, off
+- transparency effects that were off are on while it runs and off after it closes
+- transparency effects that were on are on while it runs and on after it closes
 
 ## Not tested yet
 
-- Version 0.2.0 on a real graphics card, and its bar over games
+- The test run on a real graphics card since version 0.1.0, and the bar over games
+- The time line with Spotify and other real players
 - Glass over white windows on a real graphics card
 - Screens that are connected or removed while Vitrine runs
 - Replacing Explorer at a real sign-in, and holding Shift to skip it

@@ -19,7 +19,7 @@ Set from the baselines on Windows 11 on 1 January 2027. The first memory budgets
 
 ## On a real PC
 
-Measured with version 0.1.0, before the new motion of 0.2.0.
+Measured with version 0.1.0, before the new look and motion.
 
 Windows 11 Home 25H2 (build 26200), Ryzen 9 3900X, 32 GB, GeForce RTX 2080 Ti (driver 32.0.16.1088). Main screen 3840 by 2160 at 150% and 165 Hz, second screen 2560 by 1440 at 100%. One refresh takes 6.1 ms. One run each on 1 January 2027.
 
@@ -43,21 +43,21 @@ The solid column comes from an earlier build of the same evening. Wallpaper deco
 
 ## On GitHub's machines
 
-GitHub's hosted machines have no graphics card. Windows draws in software there, at 64 Hz on a 1920 by 1080 screen, so these frame times say nothing about a real PC. An empty desktop already shows the same late frames.
+GitHub's hosted machines have no graphics card. Windows draws in software there, at 64 Hz on a 1920 by 1080 screen, so these frame times say nothing about a real PC. An empty desktop already shows the same late frames. Measured with version 0.4.0.
 
 | | Windows 11 Enterprise 26200, Arm (x64 build under emulation) | Windows Server 2025, x64 |
 | --- | --- | --- |
 | Hardware | 4 cores of Cobalt 200, 16 GB | 4 cores of EPYC 9V74, 16 GB |
 | Idle processor, of one logical processor | 0.00% | 0.00% |
-| Idle private memory | 55.7 MB | 26.3 MB |
-| Private memory after use | 56.9 MB | 28.2 MB |
-| Start to visible dock | 641 ms | 297 ms |
-| Empty desktop, median and 99% frame | 15.8 and 31.4 ms | 15.8 and 31.7 ms |
-| Notch, median and 99% frame | 15.8 and 31.9 ms | 15.9 and 31.6 ms |
-| Dock, median and 99% frame | 16.0 and 31.7 ms | 15.9 and 32.0 ms |
-| Window drag with snap targets | 15.8 and 31.8 ms | 15.9 and 31.8 ms |
-| File manager to a listed `System32` | 140 ms | 172 ms |
-| File manager private memory | 40.3 MB | 26.7 MB |
+| Idle private memory | 72.4 MB | 35.7 MB |
+| Private memory after use | 73.3 MB | 37.1 MB |
+| Start to visible dock | 656 ms | 282 ms |
+| Empty desktop, median and 99% frame | 15.8 and 31.6 ms | 15.9 and 31.5 ms |
+| Notch, median and 99% frame | 15.9 and 31.6 ms | 15.9 and 31.7 ms |
+| Dock, median and 99% frame | 16.0 and 32.0 ms | 15.9 and 32.6 ms |
+| Window drag with snap targets | 15.9 and 31.7 ms | 15.9 and 33.1 ms |
+| File manager to a listed `System32` | 156 ms | 171 ms |
+| File manager private memory | 40.5 MB | 26.9 MB |
 | First search result in `System32` | 250 ms | 297 ms |
 
 Emulation adds memory of its own, which explains most of the difference between the two columns.

@@ -10,7 +10,7 @@ Get the `.exe` file under **Assets** on the release page. `SHA256SUMS.txt` besid
 
 ![The desktop with the menu bar, the notch and the raised dock](docs/images/dock.png)
 
-![The open notch with a running timer](docs/images/notch.png)
+![The open notch with a song and its time line](docs/images/notch.png)
 
 ![The calendar panel over the desktop](docs/images/calendar.png)
 
