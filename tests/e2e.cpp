@@ -111,6 +111,8 @@ static void dressUp() {
     BITMAPINFOHEADER bi{ sizeof bi, w, h, 1, 32, BI_RGB };
     BITMAPFILEHEADER bf{ 0x4D42, static_cast<DWORD>(sizeof bf + sizeof bi + w * h * 4), 0, 0, sizeof bf + sizeof bi };
     std::vector<DWORD> px(w * h);
+    const wchar_t* arch = _wgetenv(L"RUNNER_ARCH");
+    double light = arch && !wcscmp(arch, L"ARM64") ? .42 : 1; // one machine gets a dark picture
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { // soft hills of colour
         double u = x / double(w), v = y / double(h), c[3] = { .99 - .20 * v, .66 - .16 * v, .50 + .22 * v };
         static const double hills[][7] = { { .34, .10, 3.1, .4, .93, .42, .45 }, { .46, .11, 3.9, 2.2, .78, .28, .55 }, { .58, .12, 3.3, 4.2, .52, .24, .68 }, { .72, .10, 4.3, .9, .27, .22, .66 }, { .86, .09, 3.6, 3.0, .10, .14, .45 } };
@@ -120,6 +122,7 @@ static void dressUp() {
             for (int i = 0; i < 3; ++i) c[i] += (k[4 + i] * lit - c[i]) * a;
         }
         auto q = [](double z) { return static_cast<DWORD>(std::clamp(z, 0.0, 1.0) * 255); };
+        for (double& k : c) k *= light;
         px[static_cast<size_t>(h - 1 - y) * w + x] = q(c[0]) << 16 | q(c[1]) << 8 | q(c[2]);
     }
     std::wstring path = g_out + L"\\wallpaper.bmp";
@@ -372,6 +375,7 @@ static void startup() {
     HWND dock = vitrine(L"Vitrine Dock");
     RECT m2 = mainScreen(), area{ m2.left + (m2.right - m2.left) / 2 - 480, m2.bottom - 200, m2.left + (m2.right - m2.left) / 2 + 480, m2.bottom };
     bool up = false;
+    tidy();
     record(L"dock", area, 2600, [&] {
         up = raise(L"Vitrine Dock");
         winrt::init_apartment();
@@ -650,6 +654,14 @@ static void island() {
     key({ VK_ESCAPE });
     Sleep(500);
     screenshot(L"island-compact-media");
+    if (both) { // the last check paused it
+        clickOn(bar, L"island");
+        until([&] { return element(is, L"play") != nullptr; });
+        if (property(is, L"play") == L"Play") clickOn(is, L"play");
+        check(until([&] { return property(is, L"play") == L"Pause"; }), L"play reaches the player");
+        key({ VK_ESCAPE });
+        Sleep(700);
+    }
     record(L"music", { m.left + (m.right - m.left) / 2 - 240, m.top, m.left + (m.right - m.left) / 2 + 240, m.top + 260 }, 4600, [&] {
         Sleep(1500);
         click({ (b.left + b.right) / 2, (b.top + b.bottom) / 2 });
